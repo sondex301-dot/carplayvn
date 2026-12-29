@@ -1,0 +1,5 @@
+#!/bin/sh
+mkdir -p /var/mobile/Documents/CarPlayVN
+chown mobile:mobile /var/mobile/Documents/CarPlayVN 2>/dev/null || true
+chmod 0755 /var/mobile/Documents/CarPlayVN 2>/dev/null || true
+exit 0

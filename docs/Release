@@ -1,0 +1,18 @@
+Origin: CarPlayVN Repo
+Label: CarPlayVN
+Suite: stable
+Version: 1.0
+Codename: ios
+Architectures: iphoneos-arm64
+Components: main
+Description: CarPlayVN — Tweak mo moi app len CarPlay, chia doi man hinh, bong bong toc do GPS, tron am dan duong, ma QR thanh toan va loi chao tieng Viet (Dopamine Rootless iOS 15+).
+MD5Sum:
+ 49bf66f877d672f054f437374775b6d7 799 Packages
+ b6a182b308d4f26982ddd933781b6dae 553 Packages.gz
+ ceb4d719f89b84270482cbb5f2c95693 600 Packages.bz2
+ daf6d3b0550e9c1686b41685dc7ea4cd 632 Packages.xz
+SHA256:
+ bd8fca40e2369fb7708d29fd4394d2c010469cb6a3eb42be6f692c410395ac18 799 Packages
+ 358a39f6efa559d48200df7a1e406946773910b4a017e7a141c4342655ebd7c3 553 Packages.gz
+ f76ae45e234988a78880cf748736a671bbe3a3adb7306e9c562aa76a5ac1859a 600 Packages.bz2
+ 440f64bf0b9fbc563a17d95de3487f90bc3497ec210b545cdbb5a2b96f964d5c 632 Packages.xz

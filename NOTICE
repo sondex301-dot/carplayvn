@@ -1,0 +1,17 @@
+CarPlayVN
+Licensed under the Apache License, Version 2.0.
+
+This project builds upon open-source CarPlay App Bridge foundations:
+- CarPlayEnable (carplay-cast) by Ethan Arbuckle (Apache License 2.0)
+  https://github.com/EthanArbuckle/carplay-cast
+- CarScreen+ by seyeon (Apache License 2.0)
+  https://github.com/prada097-netizen/CarScreenPlus
+
+Additional features implemented in CarPlayVN:
+- 2-pane resizable Split-Screen hosting on CarPlay
+- Draggable GPS Speed Bubble & overspeed alert
+- Navigation audio mixing (AVAudioSession MixWithOthers)
+- CarPlay connection greeting audio & Vietnamese TTS
+- On-screen payment QR code overlay (custom image or live VietQR/QR generator)
+- 5-column CarPlay Home icon grid & custom wallpaper support
+- Full Vietnamese Settings PreferenceBundle

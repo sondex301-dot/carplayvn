@@ -1,0 +1,427 @@
+// Injected into SpringBoard. Hosts single/split-screen apps on CarPlay, keeps them running
+// when iPhone locks, plays greeting on CarPlay connect, and serves installed app list to Settings.
+#import "common.h"
+#import <substrate.h>
+
+NSMutableArray<NSString *> *gCPVNLockAssertions = nil;
+
+static int (*orig_BKSDisplayServicesSetScreenBlanked)(int) = NULL;
+static BOOL gCarPlayWasConnected = NO;
+static NSString *gActiveSingleBundleID = nil;
+static BOOL gActiveWasSplit = NO;
+
+int CPVNSetScreenBlanked(int blanked)
+{
+    if (orig_BKSDisplayServicesSetScreenBlanked)
+    {
+        return orig_BKSDisplayServicesSetScreenBlanked(blanked);
+    }
+    void *fn = dlsym(RTLD_DEFAULT, "BKSDisplayServicesSetScreenBlanked");
+    return fn ? ((int (*)(int))fn)(blanked) : 0;
+}
+
+static NSString *bundleIDForScene(id scene)
+{
+    @try
+    {
+        id client = RESPONDS(scene, @"client") ? objcInvoke(scene, @"client") : nil;
+        id process = RESPONDS(client, @"process") ? objcInvoke(client, @"process") : nil;
+        if (RESPONDS(process, @"bundleIdentifier"))
+        {
+            return objcInvoke(process, @"bundleIdentifier");
+        }
+        id clientProcess = RESPONDS(scene, @"clientProcess") ? objcInvoke(scene, @"clientProcess") : nil;
+        if (RESPONDS(clientProcess, @"bundleIdentifier"))
+        {
+            return objcInvoke(clientProcess, @"bundleIdentifier");
+        }
+    }
+    @catch (NSException *e) {}
+    return nil;
+}
+
+#pragma mark - Launching
+
+static void doLaunchSingle(NSString *identifier)
+{
+    CPVNPrefsReload();
+    if (!CPVNTestOnMainScreen() && !CPVNGetCarplayCADisplay())
+    {
+        CPVNLog(@"CarPlay not connected - ignoring single launch for %@", identifier);
+        return;
+    }
+    @try
+    {
+        gActiveSingleBundleID = [identifier copy];
+        gActiveWasSplit = NO;
+        CPVNWindowLaunchSingle(identifier);
+    }
+    @catch (NSException *e)
+    {
+        CPVNLog(@"Single launch failed for %@: %@", identifier, e);
+        [gCPVNLockAssertions removeObject:identifier];
+        gActiveSingleBundleID = nil;
+    }
+}
+
+static void launchAppOnCarplay(NSString *identifier)
+{
+    if (!identifier || identifier.length == 0)
+    {
+        return;
+    }
+    if (CPVNWindowIsActive())
+    {
+        BOOL isSame = (!gActiveWasSplit && gActiveSingleBundleID && [gActiveSingleBundleID isEqualToString:identifier]);
+        CPVNWindowDismiss();
+        gActiveSingleBundleID = nil;
+        gActiveWasSplit = NO;
+        if (!isSame)
+        {
+            NSString *nextID = [identifier copy];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), CPVN_HEAP(^{
+                doLaunchSingle(nextID);
+            }));
+        }
+        return;
+    }
+    doLaunchSingle(identifier);
+}
+
+static void doLaunchSplit(NSString *leftID, NSString *rightID)
+{
+    CPVNPrefsReload();
+    if (!CPVNTestOnMainScreen() && !CPVNGetCarplayCADisplay())
+    {
+        CPVNLog(@"CarPlay not connected - ignoring split launch");
+        return;
+    }
+    @try
+    {
+        gActiveSingleBundleID = nil;
+        gActiveWasSplit = YES;
+        CPVNWindowLaunchSplit(leftID, rightID);
+    }
+    @catch (NSException *e)
+    {
+        CPVNLog(@"Split launch failed (%@ | %@): %@", leftID, rightID, e);
+        [gCPVNLockAssertions removeObject:leftID];
+        [gCPVNLockAssertions removeObject:rightID];
+        gActiveWasSplit = NO;
+    }
+}
+
+static void launchSplitOnCarplay(NSString *leftID, NSString *rightID)
+{
+    if (!leftID || leftID.length == 0)
+    {
+        return;
+    }
+    if (!rightID || rightID.length == 0 || [rightID isEqualToString:leftID])
+    {
+        launchAppOnCarplay(leftID);
+        return;
+    }
+    if (CPVNWindowIsActive())
+    {
+        CPVNWindowDismiss();
+        gActiveSingleBundleID = nil;
+        gActiveWasSplit = NO;
+        NSString *l = [leftID copy];
+        NSString *r = [rightID copy];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), CPVN_HEAP(^{
+            doLaunchSplit(l, r);
+        }));
+        return;
+    }
+    doLaunchSplit(leftID, rightID);
+}
+
+static void sendInstalledAppListToPreferences(void)
+{
+    @try
+    {
+        id appController = objcInvoke(objc_getClass("SBApplicationController"), @"sharedInstance");
+        NSMutableArray *appList = [[NSMutableArray alloc] init];
+        for (id app in objcInvoke(appController, @"allInstalledApplications"))
+        {
+            NSString *identifier = objcInvoke(app, @"bundleIdentifier");
+            if (!identifier)
+            {
+                continue;
+            }
+            NSString *bundleType = RESPONDS(app, @"bundleType") ? objcInvoke(app, @"bundleType") : nil;
+            if (![bundleType isEqualToString:@"User"] && [identifier hasPrefix:@"com.apple."])
+            {
+                continue;
+            }
+            NSData *iconData = [NSData data];
+            @try
+            {
+                UIImage *icon = ((id (*)(id, SEL, id, int, CGFloat))objc_msgSend)([UIImage class], NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:"), identifier, 0, [UIScreen mainScreen].scale);
+                if (icon)
+                {
+                    iconData = UIImagePNGRepresentation(icon) ?: [NSData data];
+                }
+            }
+            @catch (NSException *e) {}
+
+            NSString *name = RESPONDS(app, @"displayName") ? objcInvoke(app, @"displayName") : identifier;
+            [appList addObject:@{
+                @"name": name ?: identifier,
+                @"bundleID": identifier,
+                @"iconImage": iconData
+            }];
+        }
+        [DistCenter() postNotification:[NSNotification notificationWithName:CPVN_APP_DATA_NOTIF object:kCPVNAppDataReceiving userInfo:@{@"appList": appList}]];
+        CPVNLog(@"Sent %lu apps to Preferences", (unsigned long)appList.count);
+    }
+    @catch (NSException *e)
+    {
+        CPVNLog(@"sendInstalledAppListToPreferences failed: %@", e);
+    }
+}
+
+#pragma mark - Keep Hosted Apps Alive While Locked
+
+static BOOL (*orig_shouldBeBackgroundUnderLock)(id, SEL, id, id);
+static BOOL hook_shouldBeBackgroundUnderLock(id self, SEL _cmd, id scene, id settings)
+{
+    BOOL shouldBg = orig_shouldBeBackgroundUnderLock(self, _cmd, scene, settings);
+    if (shouldBg)
+    {
+        NSString *bundleID = bundleIDForScene(scene);
+        if (bundleID && [gCPVNLockAssertions containsObject:bundleID])
+        {
+            return NO;
+        }
+    }
+    return shouldBg;
+}
+
+static BOOL settingsAreBackground(id settings)
+{
+    if (RESPONDS(settings, @"isForeground"))
+    {
+        return objcInvokeT(settings, @"isForeground", BOOL) == NO;
+    }
+    return NO;
+}
+
+static void (*orig_updateSettings3)(id, SEL, id, id, id);
+static void hook_updateSettings3(id self, SEL _cmd, id settings, id context, id completion)
+{
+    if (gCPVNLockAssertions.count == 0)
+    {
+        return orig_updateSettings3(self, _cmd, settings, context, completion);
+    }
+    NSString *bundleID = bundleIDForScene(self);
+    if (bundleID && [gCPVNLockAssertions containsObject:bundleID] && settingsAreBackground(settings))
+    {
+        return;
+    }
+    orig_updateSettings3(self, _cmd, settings, context, completion);
+}
+
+static void (*orig_updateSettings2)(id, SEL, id, id);
+static void hook_updateSettings2(id self, SEL _cmd, id settings, id context)
+{
+    if (gCPVNLockAssertions.count == 0)
+    {
+        return orig_updateSettings2(self, _cmd, settings, context);
+    }
+    NSString *bundleID = bundleIDForScene(self);
+    if (bundleID && [gCPVNLockAssertions containsObject:bundleID] && settingsAreBackground(settings))
+    {
+        return;
+    }
+    orig_updateSettings2(self, _cmd, settings, context);
+}
+
+static int hook_BKSDisplayServicesSetScreenBlanked(int blanked)
+{
+    if (blanked == 1 && CPVNWindowIsActive() && !CPVNWindowIsTestMode())
+    {
+        orig_BKSDisplayServicesSetScreenBlanked(1);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), CPVN_HEAP(^{
+            orig_BKSDisplayServicesSetScreenBlanked(0);
+        }));
+        return 0;
+    }
+    return orig_BKSDisplayServicesSetScreenBlanked(blanked);
+}
+
+#pragma mark - Scene View Fixes & Vietnamese Placeholder
+
+static void (*orig_updateReferenceSize)(id, SEL, CGSize, long long);
+static void hook_updateReferenceSize(id self, SEL _cmd, CGSize size, long long orientation)
+{
+    if (orientation > 4)
+    {
+        orientation = UIInterfaceOrientationLandscapeRight;
+    }
+    orig_updateReferenceSize(self, _cmd, size, orientation);
+}
+
+static void (*orig_updateContentViewInterfaceOrientation)(id, SEL, long long);
+static void hook_updateContentViewInterfaceOrientation(id self, SEL _cmd, long long orientation)
+{
+    if (CPVNWindowIsActive())
+    {
+        long long deviceOrient = [[UIDevice currentDevice] orientation];
+        if (deviceOrient >= 1 && deviceOrient <= 4)
+        {
+            orientation = deviceOrient;
+        }
+    }
+    orig_updateContentViewInterfaceOrientation(self, _cmd, orientation);
+}
+
+static BOOL isMainScreenCounterpartToHostedApp(id sceneView)
+{
+    if (!CPVNWindowIsActive() || CPVNWindowIsTestMode() || !sceneView)
+    {
+        return NO;
+    }
+    @try
+    {
+        id handle = objcInvoke(sceneView, @"sceneHandle");
+        id hostedSceneView = nil;
+        if (CPVNWindowHasSceneHandle(handle, &hostedSceneView))
+        {
+            return hostedSceneView && ![sceneView isEqual:hostedSceneView];
+        }
+    }
+    @catch (NSException *e) {}
+    return NO;
+}
+
+static char kPlaceholderKey;
+
+static void cpvn_drawCarplayPlaceholder(id self, SEL _cmd)
+{
+    @try
+    {
+        UIView *backgroundView = objcInvoke(self, @"backgroundView");
+        if (!backgroundView)
+        {
+            return;
+        }
+        if (!objc_getAssociatedObject(backgroundView, &kPlaceholderKey))
+        {
+            UILabel *label = [[UILabel alloc] initWithFrame:backgroundView.bounds];
+            label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            label.text = CPVN_L(@"Đang chạy trên màn hình CarPlay", @"Running on CarPlay");
+            label.textAlignment = NSTextAlignmentCenter;
+            label.textColor = [UIColor whiteColor];
+            label.font = [UIFont systemFontOfSize:22 weight:UIFontWeightSemibold];
+            label.numberOfLines = 2;
+            [backgroundView addSubview:label];
+            objc_setAssociatedObject(backgroundView, &kPlaceholderKey, label, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (RESPONDS(backgroundView, @"setWallpaperStyle:"))
+        {
+            ((void (*)(id, SEL, long long))objc_msgSend)(backgroundView, NSSelectorFromString(@"setWallpaperStyle:"), 18);
+        }
+        id animationFactory = objcInvoke(objc_getClass("SBApplicationSceneView"), @"defaultDisplayModeAnimationFactory");
+        ((void (*)(id, SEL, long long, id, id))objc_msgSend)(self, NSSelectorFromString(@"setDisplayMode:animationFactory:completion:"), 1, animationFactory, nil);
+    }
+    @catch (NSException *e)
+    {
+        CPVNLog(@"cpvn_drawCarplayPlaceholder failed: %@", e);
+    }
+}
+
+static void (*orig_setDisplayMode)(id, SEL, long long, id, id);
+static void hook_setDisplayMode(id self, SEL _cmd, long long mode, id factory, id completion)
+{
+    if (mode == 4 && isMainScreenCounterpartToHostedApp(self))
+    {
+        mode = 1;
+    }
+    orig_setDisplayMode(self, _cmd, mode, factory, completion);
+}
+
+#pragma mark - Connection Events & Observers
+
+static void handleCarPlayConnectionChanged(void)
+{
+    dispatch_async(dispatch_get_main_queue(), CPVN_HEAP(^{
+        BOOL connected = (CPVNGetCarplayCADisplay() != nil);
+        if (connected && !gCarPlayWasConnected)
+        {
+            CPVNLog(@"CarPlay connected - scheduling greeting");
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), CPVN_HEAP(^{
+                CPVNPlayCarPlayGreeting();
+            }));
+        }
+        else if (!connected && gCarPlayWasConnected)
+        {
+            CPVNLog(@"CarPlay disconnected - dismissing window");
+            if (CPVNWindowIsActive() && !CPVNWindowIsTestMode())
+            {
+                CPVNWindowDismiss();
+                gActiveSingleBundleID = nil;
+                gActiveWasSplit = NO;
+            }
+        }
+        gCarPlayWasConnected = connected;
+    }));
+}
+
+void CPVNInitSpringBoardHooks(void)
+{
+    gCPVNLockAssertions = [[NSMutableArray alloc] init];
+    gCarPlayWasConnected = (CPVNGetCarplayCADisplay() != nil);
+
+    CPVNHookInstance(objc_getClass("SBSuspendedUnderLockManager"), @"_shouldBeBackgroundUnderLockForScene:withSettings:", (void *)hook_shouldBeBackgroundUnderLock, (void **)&orig_shouldBeBackgroundUnderLock);
+    CPVNHookInstance(objc_getClass("FBScene"), @"updateSettings:withTransitionContext:completion:", (void *)hook_updateSettings3, (void **)&orig_updateSettings3);
+    CPVNHookInstance(objc_getClass("FBScene"), @"updateSettings:withTransitionContext:", (void *)hook_updateSettings2, (void **)&orig_updateSettings2);
+    CPVNHookInstance(objc_getClass("SBSceneView"), @"_updateReferenceSize:andOrientation:", (void *)hook_updateReferenceSize, (void **)&orig_updateReferenceSize);
+    CPVNHookInstance(objc_getClass("SBMainSwitcherViewController"), @"_updateContentViewInterfaceOrientation:", (void *)hook_updateContentViewInterfaceOrientation, (void **)&orig_updateContentViewInterfaceOrientation);
+
+    Class sceneViewClass = objc_getClass("SBDeviceApplicationSceneView");
+    if (sceneViewClass)
+    {
+        class_addMethod(sceneViewClass, NSSelectorFromString(@"cpvn_drawCarplayPlaceholder"), (IMP)cpvn_drawCarplayPlaceholder, "v@:");
+        CPVNHookInstance(sceneViewClass, @"setDisplayMode:animationFactory:completion:", (void *)hook_setDisplayMode, (void **)&orig_setDisplayMode);
+    }
+
+    void *blankFn = dlsym(RTLD_DEFAULT, "BKSDisplayServicesSetScreenBlanked");
+    if (blankFn)
+    {
+        MSHookFunction(blankFn, (void *)hook_BKSDisplayServicesSetScreenBlanked, (void **)&orig_BKSDisplayServicesSetScreenBlanked);
+        CPVNLog(@"HOOK OK BKSDisplayServicesSetScreenBlanked");
+    }
+
+    [DistCenter() addObserverForName:CPVN_LAUNCH_NOTIFICATION object:nil queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
+        NSString *identifier = note.userInfo[@"identifier"];
+        launchAppOnCarplay(identifier);
+    })];
+
+    [DistCenter() addObserverForName:CPVN_LAUNCH_SPLIT_NOTIFICATION object:nil queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
+        NSString *leftID = note.userInfo[@"left"];
+        NSString *rightID = note.userInfo[@"right"];
+        launchSplitOnCarplay(leftID, rightID);
+    })];
+
+    [DistCenter() addObserverForName:CPVN_APP_DATA_NOTIF object:kCPVNAppDataRequesting queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
+        sendInstalledAppListToPreferences();
+    })];
+
+    [DistCenter() addObserverForName:CPVN_GREETING_TEST_NOTIF object:nil queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
+        CPVNPlayCarPlayGreeting();
+    })];
+
+    [DistCenter() addObserverForName:CPVN_TOGGLE_QR_NOTIF object:nil queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
+        CPVNWindowToggleQR();
+    })];
+
+    [[NSNotificationCenter defaultCenter] addObserverForName:@"CarPlayIsConnectedDidChange" object:nil queue:nil usingBlock:CPVN_HEAP(^(NSNotification *note) {
+        handleCarPlayConnectionChanged();
+    })];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_SEC)), dispatch_get_main_queue(), CPVN_HEAP(^{
+        CPVNDumpDiagnostics(@"SpringBoard");
+    }));
+}

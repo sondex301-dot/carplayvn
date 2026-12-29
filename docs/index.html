@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CarPlayVN · Nguồn Sileo (Dopamine Rootless)</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --fg: #181a1b;
+      --muted: #5a6268;
+      --accent: #00674c;
+      --border: #e2e6e9;
+      --card: #f7f9fa;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111417;
+        --fg: #eef1f3;
+        --muted: #9aa4ac;
+        --accent: #75e2be;
+        --border: #252b31;
+        --card: #181d22;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2.5rem 1.25rem 4rem;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 42rem;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.9rem;
+      line-height: 1.2;
+      margin: 0 0 0.4rem;
+    }
+    h2 {
+      font-size: 1.15rem;
+      margin: 2rem 0 0.6rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+    }
+    .subtitle {
+      color: var(--muted);
+      margin: 0 0 1.25rem;
+    }
+    ul {
+      padding-left: 1.25rem;
+      margin: 0.4rem 0 1rem;
+    }
+    li { margin: 0.35rem 0; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.88em;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 0.1rem 0.35rem;
+      word-break: break-all;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin: 1.25rem 0;
+    }
+    a.btn {
+      display: inline-block;
+      padding: 0.6rem 1.05rem;
+      border-radius: 8px;
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    a.btn.primary {
+      background: var(--accent);
+      color: var(--bg);
+    }
+    .note {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem 1rem;
+      font-size: 0.93rem;
+      margin-top: 1rem;
+    }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>CarPlayVN</h1>
+    <p class="subtitle">Tweak mở rộng Apple CarPlay miễn phí cho iPhone jailbreak <strong>Dopamine Rootless (iOS 15.0+, đã tối ưu cho iOS 15.8.4)</strong>.</p>
+
+    <div class="actions">
+      <a class="btn primary" id="sileo-btn" href="sileo://source/">Thêm nguồn vào Sileo</a>
+      <a class="btn" href="./debs/com.carplayvn.tweak_1.0.0_iphoneos-arm64.deb">Tải trực tiếp com.carplayvn.tweak_1.0.0_iphoneos-arm64.deb</a>
+    </div>
+
+    <div class="note">
+      <strong>URL nguồn APT (Sileo):</strong> <code id="repo-url"></code><br>
+      Lưu ý: Sao chép URL này sau khi bạn đưa thư mục <code>repo/</code> lên GitHub Pages hoặc Cloudflare Pages.
+    </div>
+
+    <h2>Tính năng chính (v1.0.0)</h2>
+    <ul>
+      <li><strong>Mở mọi ứng dụng lên CarPlay:</strong> Hỗ trợ các app không có CarPlay gốc (Grab Driver, Xanh SM, be, YouTube, TikTok, VTVgo, Zalo, Navitel…).</li>
+      <li><strong>Chia đôi màn hình kéo giãn được:</strong> Chạy song song 2 ứng dụng; kéo thanh chia ở giữa để chỉnh tỷ lệ (35%–65%) hoặc chạm đúp thanh giữa để đổi chỗ 2 bên.</li>
+      <li><strong>Chạy khi iPhone khóa màn hình:</strong> Giữ scene hoạt động và không bị tắt màn hình phụ khi khóa máy.</li>
+      <li><strong>Bong bóng tốc độ GPS &amp; cảnh báo:</strong> Bong bóng kéo thả tự do, lưu vị trí, chạm để đổi giới hạn (50 / 60 / 80 / 100 / 120 / Tắt), đổi màu đỏ và phát âm báo khi vượt tốc độ.</li>
+      <li><strong>Trộn âm dẫn đường với nhạc:</strong> Tự động bật <code>MixWithOthers</code> cho Navitel, Vietmap, Google Maps, Waze để cảnh báo không làm ngắt nhạc.</li>
+      <li><strong>Lời chào tiếng Việt khi kết nối CarPlay:</strong> Phát file <code>greeting.mp3 / m4a / wav</code> hoặc đọc câu chào tiếng Việt bằng giọng nói TTS.</li>
+      <li><strong>Mã QR thanh toán trên màn hình xe:</strong> Hiển thị ảnh QR cá nhân hoặc tự sinh mã từ chuỗi VietQR trong Cài đặt.</li>
+      <li><strong>Lưới 5 cột &amp; hình nền tùy chỉnh:</strong> Đổi bố cục màn hình chính CarPlay lên 5 cột và thay hình nền riêng.</li>
+      <li><strong>Cài đặt tiếng Việt đầy đủ:</strong> Tích hợp trong <em>Cài đặt iPhone → CarPlayVN</em>, kèm Chế độ thử nghiệm xoay ngang ngay trên màn hình iPhone.</li>
+    </ul>
+
+    <h2>Cách cài đặt</h2>
+    <ul>
+      <li><strong>Cách 1 (Sileo Repo):</strong> Đưa thư mục <code>repo/</code> lên GitHub Pages hoặc Cloudflare Pages, mở trang bằng Safari trên iPhone và bấm <em>Thêm nguồn vào Sileo</em>.</li>
+      <li><strong>Cách 2 (Cài file .deb trực tiếp):</strong> Chép <code>com.carplayvn.tweak_1.0.0_iphoneos-arm64.deb</code> vào iPhone → mở bằng <strong>Filza</strong> → chọn <em>Install</em> (hoặc chia sẻ trực tiếp sang <strong>Sileo</strong>) → nhấn <em>Restart SpringBoard</em>.</li>
+    </ul>
+
+    <h2>Thư mục tài nguyên tùy chỉnh</h2>
+    <p>Sau khi cài đặt, đặt file của bạn vào <code>/var/mobile/Documents/CarPlayVN/</code>:</p>
+    <ul>
+      <li><code>wallpaper.jpg</code> hoặc <code>wallpaper.png</code> — Hình nền CarPlay &amp; nền chờ.</li>
+      <li><code>qr.png</code> hoặc <code>qr.jpg</code> — Ảnh mã QR thanh toán (ưu tiên hơn mã tự sinh).</li>
+      <li><code>greeting.mp3</code> / <code>greeting.m4a</code> / <code>greeting.wav</code> — Âm thanh chào mừng khi kết nối xe.</li>
+    </ul>
+
+    <h2>Tương thích &amp; ghi công</h2>
+    <ul>
+      <li><strong>Hệ điều hành:</strong> iOS 15.0+ (kiến trúc fat binary <code>arm64</code> + <code>arm64e</code>, gói <code>iphoneos-arm64</code> Rootless).</li>
+      <li><strong>Yêu cầu:</strong> <code>mobilesubstrate</code> (ElleKit trên Dopamine), <code>preferenceloader</code>.</li>
+      <li><strong>Ghi công mã nguồn mở:</strong> Dựa trên nền tảng App Bridge của <a href="https://github.com/EthanArbuckle/carplay-cast">CarPlayEnable</a> (Ethan Arbuckle) và <a href="https://github.com/prada097-netizen/CarScreenPlus">CarScreen+</a> (giấy phép Apache 2.0).</li>
+    </ul>
+  </main>
+  <script>
+    (function () {
+      var url = window.location.origin + window.location.pathname.replace(/index\.html$/, '');
+      if (!url.endsWith('/')) url += '/';
+      document.getElementById('repo-url').textContent = url;
+      if (window.location.protocol === 'https:' || window.location.protocol === 'http:') {
+        document.getElementById('sileo-btn').href = 'sileo://source/' + url;
+      }
+    })();
+  </script>
+</body>
+</html>
