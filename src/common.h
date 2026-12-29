@@ -19,7 +19,7 @@
 #endif
 
 // ---- Paths ----
-#define CPVN_VERSION @"1.0.1"
+#define CPVN_VERSION @"1.0.2"
 #define CPVN_LOG_DIR @"/var/mobile/Library/Logs/CarPlayVN"
 #define CPVN_ASSETS_DIR @"/var/mobile/Documents/CarPlayVN"
 #define CPVN_PREFS_DOMAIN @"com.carplayvn.preferences"

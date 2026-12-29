@@ -2,7 +2,27 @@
 // Zero @implementation blocks: classes are registered at runtime for clean arm64e cross-compilation.
 #import "../src/common.h"
 
-void CPVNLog(NSString *format, ...) {}
+void CPVNLog(NSString *format, ...)
+{
+    @try
+    {
+        va_list args;
+        va_start(args, format);
+        NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
+        va_end(args);
+
+        NSLog(@"[CarPlayVNPrefs] %@", message);
+
+        NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+        [formatter setDateFormat:@"MM-dd HH:mm:ss"];
+        NSString *line = [NSString stringWithFormat:@"%@ %@\n", [formatter stringFromDate:[NSDate date]], message];
+        [DistCenter() postNotificationName:CPVN_LOG_RELAY_NOTIF object:nil userInfo:@{
+            @"process": @"Preferences",
+            @"line": line
+        }];
+    }
+    @catch (NSException *e) {}
+}
 
 typedef NS_ENUM(NSInteger, CPVNSection) {
     CPVNSectionApps = 0,
@@ -49,9 +69,24 @@ static void requestAppList(void)
 
 static void showAlert(UIViewController *vc, NSString *title, NSString *message)
 {
+    if (!vc || !vc.view.window)
+    {
+        return;
+    }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
     [vc presentViewController:alert animated:YES completion:nil];
+}
+
+static void configurePopover(UIAlertController *sheet, UIViewController *vc)
+{
+    UIPopoverPresentationController *pop = sheet.popoverPresentationController;
+    if (pop && vc && vc.view)
+    {
+        pop.sourceView = vc.view;
+        pop.sourceRect = CGRectMake(CGRectGetMidX(vc.view.bounds), CGRectGetMidY(vc.view.bounds), 1.0, 1.0);
+        pop.permittedArrowDirections = 0;
+    }
 }
 
 static UITableView *tableOf(id self) { return objc_getAssociatedObject(self, &kTableKey); }
@@ -76,6 +111,142 @@ static NSString *appDisplayName(NSArray *apps, NSString *bundleID)
 
 static UIViewController *makeAppListController(NSArray *apps, CPVNAppListMode mode);
 
+static void detachObservers(id self)
+{
+    @try
+    {
+        id obs = objc_getAssociatedObject(self, &kObserverKey);
+        if (obs)
+        {
+            [DistCenter() removeObserver:obs];
+            objc_setAssociatedObject(self, &kObserverKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        id resObs = objc_getAssociatedObject(self, &kResultObserverKey);
+        if (resObs)
+        {
+            [DistCenter() removeObserver:resObs];
+            objc_setAssociatedObject(self, &kResultObserverKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    @catch (NSException *e)
+    {
+        CPVNLog(@"detachObservers error: %@", e);
+    }
+}
+
+static void attachObserversIfNeeded(id self)
+{
+    if (objc_getAssociatedObject(self, &kObserverKey) != nil)
+    {
+        return;
+    }
+    __weak id weakSelf = self;
+    id observer = [DistCenter() addObserverForName:CPVN_APP_DATA_NOTIF object:kCPVNAppDataReceiving queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
+        @try
+        {
+            NSArray *list = note.userInfo[@"appList"];
+            NSNumber *conn = note.userInfo[@"carPlayConnected"];
+            if ([conn isKindOfClass:[NSNumber class]])
+            {
+                gCarPlayConnected = [conn boolValue];
+            }
+            id strongSelf = weakSelf;
+            if ([list isKindOfClass:[NSArray class]] && strongSelf)
+            {
+                NSMutableArray *cleanList = [NSMutableArray arrayWithCapacity:list.count];
+                for (id item in list)
+                {
+                    if ([item isKindOfClass:[NSDictionary class]]
+                        && [item[@"name"] isKindOfClass:[NSString class]]
+                        && [item[@"bundleID"] isKindOfClass:[NSString class]])
+                    {
+                        [cleanList addObject:item];
+                    }
+                }
+                NSSortDescriptor *byName = [NSSortDescriptor sortDescriptorWithKey:@"name" ascending:YES selector:@selector(localizedCaseInsensitiveCompare:)];
+                NSArray *sorted = [cleanList sortedArrayUsingDescriptors:@[byName]];
+                objc_setAssociatedObject(strongSelf, &kAppListKey, sorted, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                [tableOf(strongSelf) reloadData];
+                CPVNLog(@"Received %lu apps (carPlayConnected=%d)", (unsigned long)sorted.count, gCarPlayConnected);
+            }
+        }
+        @catch (NSException *e)
+        {
+            CPVNLog(@"appData observer error: %@", e);
+        }
+    })];
+    objc_setAssociatedObject(self, &kObserverKey, observer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    id resultObserver = [DistCenter() addObserverForName:CPVN_LAUNCH_RESULT_NOTIF object:nil queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
+        @try
+        {
+            UIViewController *strongVC = weakSelf;
+            if (!strongVC)
+            {
+                return;
+            }
+            NSDictionary *info = [note.userInfo isKindOfClass:[NSDictionary class]] ? note.userInfo : @{};
+            NSString *status = info[@"status"];
+            if (![status isKindOfClass:[NSString class]] || [status isEqualToString:@"ok"])
+            {
+                return;
+            }
+            UIViewController *presenter = strongVC.presentedViewController ?: (strongVC.navigationController.topViewController ?: strongVC);
+            if (!presenter || !presenter.view.window || [presenter isKindOfClass:[UIAlertController class]])
+            {
+                return;
+            }
+            NSString *message = [info[@"message"] isKindOfClass:[NSString class]] ? info[@"message"] : CPVN_L(@"Không thể mở ứng dụng.", @"Failed to launch app.");
+            if ([status isEqualToString:@"no_carplay"])
+            {
+                NSString *mode = [info[@"mode"] isKindOfClass:[NSString class]] ? info[@"mode"] : @"single";
+                NSString *leftID = [info[@"left"] isKindOfClass:[NSString class]] ? info[@"left"] : @"";
+                NSString *rightID = [info[@"right"] isKindOfClass:[NSString class]] ? info[@"right"] : @"";
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:CPVN_L(@"Chưa kết nối CarPlay", @"CarPlay Not Connected")
+                                                                               message:message
+                                                                        preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:CPVN_L(@"Bật thử nghiệm & Mở ngay", @"Enable Test Mode & Open")
+                                                          style:UIAlertActionStyleDefault
+                                                        handler:CPVN_HEAP(^(UIAlertAction *a) {
+                    CPVNPrefsSet(@"testOnMainScreen", @YES);
+                    postPrefsChanged(@"testOnMainScreen");
+                    [tableOf(strongVC) reloadData];
+                    if ([mode isEqualToString:@"split"])
+                    {
+                        [DistCenter() postNotificationName:CPVN_LAUNCH_SPLIT_NOTIFICATION object:nil userInfo:@{
+                            @"left": leftID,
+                            @"right": rightID,
+                            @"testMode": @YES
+                        }];
+                    }
+                    else if (leftID.length > 0)
+                    {
+                        [DistCenter() postNotificationName:CPVN_LAUNCH_NOTIFICATION object:nil userInfo:@{
+                            @"identifier": leftID,
+                            @"testMode": @YES
+                        }];
+                    }
+                })]];
+                [alert addAction:[UIAlertAction actionWithTitle:CPVN_L(@"Đóng", @"Close") style:UIAlertActionStyleCancel handler:nil]];
+                [presenter presentViewController:alert animated:YES completion:nil];
+            }
+            else if ([status isEqualToString:@"missing_app"])
+            {
+                showAlert(presenter, CPVN_L(@"Chưa cài ứng dụng", @"App Not Installed"), message);
+            }
+            else
+            {
+                showAlert(presenter, CPVN_L(@"Lỗi mở CarPlay", @"Launch Error"), message);
+            }
+        }
+        @catch (NSException *e)
+        {
+            CPVNLog(@"launchResult observer error: %@", e);
+        }
+    })];
+    objc_setAssociatedObject(self, &kResultObserverKey, resultObserver, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 #pragma mark - Root Controller
 
 static void root_viewDidLoad(id self, SEL _cmd)
@@ -93,87 +264,9 @@ static void root_viewDidLoad(id self, SEL _cmd)
     [vc.view addSubview:table];
     objc_setAssociatedObject(self, &kTableKey, table, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    __weak id weakSelf = self;
-    id observer = [DistCenter() addObserverForName:CPVN_APP_DATA_NOTIF object:kCPVNAppDataReceiving queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
-        NSArray *list = note.userInfo[@"appList"];
-        NSNumber *conn = note.userInfo[@"carPlayConnected"];
-        if (conn)
-        {
-            gCarPlayConnected = [conn boolValue];
-        }
-        id strongSelf = weakSelf;
-        if (list && strongSelf)
-        {
-            NSSortDescriptor *byName = [NSSortDescriptor sortDescriptorWithKey:@"name" ascending:YES selector:@selector(localizedCaseInsensitiveCompare:)];
-            objc_setAssociatedObject(strongSelf, &kAppListKey, [list sortedArrayUsingDescriptors:@[byName]], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            [tableOf(strongSelf) reloadData];
-        }
-    })];
-    objc_setAssociatedObject(self, &kObserverKey, observer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-
-    id resultObserver = [DistCenter() addObserverForName:CPVN_LAUNCH_RESULT_NOTIF object:nil queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
-        UIViewController *strongVC = weakSelf;
-        if (!strongVC)
-        {
-            return;
-        }
-        NSDictionary *info = note.userInfo ?: @{};
-        NSString *status = info[@"status"];
-        if ([status isEqualToString:@"ok"])
-        {
-            return;
-        }
-        UIViewController *presenter = strongVC.presentedViewController ?: (strongVC.navigationController.topViewController ?: strongVC);
-        if ([presenter isKindOfClass:[UIAlertController class]])
-        {
-            return;
-        }
-        NSString *message = info[@"message"] ?: CPVN_L(@"Không thể mở ứng dụng.", @"Failed to launch app.");
-        if ([status isEqualToString:@"no_carplay"])
-        {
-            NSString *mode = info[@"mode"];
-            NSString *leftID = info[@"left"];
-            NSString *rightID = info[@"right"];
-            UIAlertController *alert = [UIAlertController alertControllerWithTitle:CPVN_L(@"Chưa kết nối CarPlay", @"CarPlay Not Connected")
-                                                                           message:message
-                                                                    preferredStyle:UIAlertControllerStyleAlert];
-            [alert addAction:[UIAlertAction actionWithTitle:CPVN_L(@"Bật thử nghiệm & Mở ngay", @"Enable Test Mode & Open")
-                                                      style:UIAlertActionStyleDefault
-                                                    handler:CPVN_HEAP(^(UIAlertAction *a) {
-                CPVNPrefsSet(@"testOnMainScreen", @YES);
-                postPrefsChanged(@"testOnMainScreen");
-                [tableOf(strongVC) reloadData];
-                if ([mode isEqualToString:@"split"])
-                {
-                    [DistCenter() postNotificationName:CPVN_LAUNCH_SPLIT_NOTIFICATION object:nil userInfo:@{
-                        @"left": leftID ?: @"",
-                        @"right": rightID ?: @"",
-                        @"testMode": @YES
-                    }];
-                }
-                else if (leftID.length > 0)
-                {
-                    [DistCenter() postNotificationName:CPVN_LAUNCH_NOTIFICATION object:nil userInfo:@{
-                        @"identifier": leftID,
-                        @"testMode": @YES
-                    }];
-                }
-            })]];
-            [alert addAction:[UIAlertAction actionWithTitle:CPVN_L(@"Đóng", @"Close") style:UIAlertActionStyleCancel handler:nil]];
-            [presenter presentViewController:alert animated:YES completion:nil];
-        }
-        else if ([status isEqualToString:@"missing_app"])
-        {
-            showAlert(presenter, CPVN_L(@"Chưa cài ứng dụng", @"App Not Installed"), message);
-        }
-        else
-        {
-            showAlert(presenter, CPVN_L(@"Lỗi mở CarPlay", @"Launch Error"), message);
-        }
-    })];
-    objc_setAssociatedObject(self, &kResultObserverKey, resultObserver, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-
+    attachObserversIfNeeded(self);
     requestAppList();
+    CPVNLog(@"CPVNRootController viewDidLoad (v%@)", CPVN_VERSION);
 }
 
 static void root_viewWillAppear(id self, SEL _cmd, BOOL animated)
@@ -181,24 +274,33 @@ static void root_viewWillAppear(id self, SEL _cmd, BOOL animated)
     struct objc_super sup = { self, gRootSuper };
     ((void (*)(struct objc_super *, SEL, BOOL))objc_msgSendSuper)(&sup, _cmd, animated);
     CPVNPrefsReload();
+    UITableView *table = tableOf(self);
+    if (table)
+    {
+        table.delegate = (id<UITableViewDelegate>)self;
+        table.dataSource = (id<UITableViewDataSource>)self;
+        [table reloadData];
+    }
+    attachObserversIfNeeded(self);
     requestAppList();
-    [tableOf(self) reloadData];
 }
 
-static void root_dealloc(id self, SEL _cmd)
+static void root_viewDidDisappear(id self, SEL _cmd, BOOL animated)
 {
-    id obs = objc_getAssociatedObject(self, &kObserverKey);
-    if (obs)
-    {
-        [DistCenter() removeObserver:obs];
-    }
-    id resObs = objc_getAssociatedObject(self, &kResultObserverKey);
-    if (resObs)
-    {
-        [DistCenter() removeObserver:resObs];
-    }
     struct objc_super sup = { self, gRootSuper };
-    ((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&sup, _cmd);
+    ((void (*)(struct objc_super *, SEL, BOOL))objc_msgSendSuper)(&sup, _cmd, animated);
+    UIViewController *vc = self;
+    if ([vc isMovingFromParentViewController] || [vc isBeingDismissed])
+    {
+        detachObservers(self);
+        UITableView *table = tableOf(self);
+        if (table)
+        {
+            table.delegate = nil;
+            table.dataSource = nil;
+        }
+        CPVNLog(@"CPVNRootController cleaned up on disappear");
+    }
 }
 
 static NSInteger root_numberOfSections(id self, SEL _cmd, UITableView *tv)
@@ -251,8 +353,8 @@ static NSString *root_footer(id self, SEL _cmd, UITableView *tv, NSInteger secti
         case CPVNSectionUtilities:
             return CPVN_L(@"Trộn âm dẫn đường giúp cảnh báo giọng nói Navitel / Vietmap / Maps không làm ngắt nhạc đang phát.", @"Audio mixing keeps Navitel / Vietmap / Maps voice prompts from pausing your music.");
         case CPVNSectionDiagnostics:
-            return CPVN_L(@"Tài nguyên tùy chỉnh tại /var/mobile/Documents/CarPlayVN/:\n• wallpaper.jpg / wallpaper.png (hình nền)\n• qr.png / qr.jpg (ảnh mã QR ngân hàng)\n• greeting.mp3 / greeting.m4a / greeting.wav (âm thanh chào mừng)\n\nCarPlayVN v1.0.1 — Dopamine Rootless (iOS 15+)",
-                          @"Custom assets folder /var/mobile/Documents/CarPlayVN/:\n• wallpaper.jpg / wallpaper.png (custom wallpaper)\n• qr.png / qr.jpg (payment QR image)\n• greeting.mp3 / greeting.m4a / greeting.wav (greeting sound)\n\nCarPlayVN v1.0.1 — Dopamine Rootless (iOS 15+)");
+            return CPVN_L(@"Tài nguyên tùy chỉnh tại /var/mobile/Documents/CarPlayVN/:\n• wallpaper.jpg / wallpaper.png (hình nền)\n• qr.png / qr.jpg (ảnh mã QR ngân hàng)\n• greeting.mp3 / greeting.m4a / greeting.wav (âm thanh chào mừng)\n\nCarPlayVN v1.0.2 — Dopamine Rootless (iOS 15+)",
+                          @"Custom assets folder /var/mobile/Documents/CarPlayVN/:\n• wallpaper.jpg / wallpaper.png (custom wallpaper)\n• qr.png / qr.jpg (payment QR image)\n• greeting.mp3 / greeting.m4a / greeting.wav (greeting sound)\n\nCarPlayVN v1.0.2 — Dopamine Rootless (iOS 15+)");
         default:
             return nil;
     }
@@ -484,6 +586,7 @@ static void presentScaleModePicker(UIViewController *vc, UITableView *tv)
         })]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:CPVN_L(@"Hủy", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    configurePopover(sheet, vc);
     [vc presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -500,6 +603,7 @@ static void presentDockAlignmentPicker(UIViewController *vc, UITableView *tv)
         })]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:CPVN_L(@"Hủy", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    configurePopover(sheet, vc);
     [vc presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -518,6 +622,7 @@ static void presentSpeedLimitPicker(UIViewController *vc, UITableView *tv)
         })]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:CPVN_L(@"Hủy", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    configurePopover(sheet, vc);
     [vc presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -791,7 +896,7 @@ __attribute__((constructor)) static void registerCPVNPrefsClasses(void)
         Class c = objc_allocateClassPair(gRootSuper, "CPVNRootController", 0);
         CPVNAddMethod(c, @"viewDidLoad", (void *)root_viewDidLoad, "v@:");
         CPVNAddMethod(c, @"viewWillAppear:", (void *)root_viewWillAppear, "v@:B");
-        CPVNAddMethod(c, @"dealloc", (void *)root_dealloc, "v@:");
+        CPVNAddMethod(c, @"viewDidDisappear:", (void *)root_viewDidDisappear, "v@:B");
         CPVNAddMethod(c, @"numberOfSectionsInTableView:", (void *)root_numberOfSections, "q@:@");
         CPVNAddMethod(c, @"tableView:numberOfRowsInSection:", (void *)root_numberOfRows, "q@:@q");
         CPVNAddMethod(c, @"tableView:titleForHeaderInSection:", (void *)root_header, "@@:@q");

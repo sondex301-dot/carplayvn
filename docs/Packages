@@ -1,15 +1,15 @@
 Package: com.carplayvn.tweak
-Version: 1.0.1
+Version: 1.0.2
 Architecture: iphoneos-arm64
 Maintainer: CarPlayVN
-Installed-Size: 664
+Installed-Size: 684
 Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
 Conflicts: com.cortex.carplayenable, com.seyeon.carscreenplus
-Filename: debs/com.carplayvn.tweak_1.0.1_iphoneos-arm64.deb
-Size: 101244
-MD5sum: e95f029d1698f086daafd91ad88d7328
-SHA1: e21e35a5d6b2b885f289dab41b832b782a607a97
-SHA256: 25f8cb5c92ce39f793bc4f932e25df3ea2fe8cfc28eb8473901b5acb852fe773
+Filename: debs/com.carplayvn.tweak_1.0.2_iphoneos-arm64.deb
+Size: 103956
+MD5sum: 5a688ec7cc2d19a0794c3479e9523879
+SHA1: a60bc50fa66b1a39b2680b61ff37a589e56bd0e5
+SHA256: 00d8129d1a9cb8a8b110a64fa631f3fdfd1d81381404b928c4bfe207cbf810d3
 Section: Tweaks
 Description: Mo moi ung dung len Apple CarPlay, chia doi man hinh, bong bong toc do GPS, tron am thanh dan duong, ma QR thanh toan va loi chao tieng Viet. Ho tro iOS 15.0+ (Dopamine Rootless).
 Author: CarPlayVN (based on CarPlayEnable by Ethan Arbuckle & CarScreen+, Apache 2.0)
