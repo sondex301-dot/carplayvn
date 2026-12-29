@@ -246,9 +246,10 @@ cat > "$REPO_DIR/index.html" <<HTML
       Lưu ý: Sao chép URL này sau khi bạn đưa thư mục <code>repo/</code> lên GitHub Pages hoặc Cloudflare Pages.
     </div>
 
-    <h2>Tính năng chính (v1.0.2)</h2>
+    <h2>Tính năng chính (v1.0.3)</h2>
     <ul>
-      <li><strong>Mới trong v1.0.2:</strong> Sửa lỗi văng Cài đặt khi vào/thoát CarPlayVN do xung đột ARC <code>dealloc</code>; bổ sung <code>Preferences.log</code> chẩn đoán và gia cố vòng đời observer.</li>
+      <li><strong>Mới trong v1.0.3:</strong> Sửa lỗi văng SpringBoard khi ấn <em>Mở Chia đôi màn hình ngay</em> do nhận nhầm <code>CADisplay</code> ảo trên iOS 15 và lỗi giải phóng bộ nhớ ARC khi khởi tạo cửa sổ; bỏ <code>makeKeyAndVisible</code> ở Chế độ thử nghiệm, ghi log đồng bộ từng bước khởi chạy và sửa gọi lặp danh sách ứng dụng.</li>
+      <li><strong>Có từ v1.0.2:</strong> Sửa lỗi văng Cài đặt khi vào/thoát CarPlayVN do xung đột ARC <code>dealloc</code>; bổ sung <code>Preferences.log</code> chẩn đoán và gia cố vòng đời observer.</li>
       <li><strong>Có từ v1.0.1:</strong> Đồng bộ cài đặt qua <code>CFPreferences</code> &amp; SpringBoard (sửa lỗi lưu Chế độ thử nghiệm), mở rộng nhận diện màn hình CarPlay, cảnh báo kèm nút bật thử nghiệm 1 chạm khi chưa cắm xe, kiểm tra app chia đôi đã cài, và chuyển tiếp <code>CarPlay.log</code> qua SpringBoard.</li>
       <li><strong>Mở mọi ứng dụng lên CarPlay:</strong> Hỗ trợ các app không có CarPlay gốc (Grab Driver, Xanh SM, be, YouTube, TikTok, VTVgo, Zalo, Navitel…).</li>
       <li><strong>Chia đôi màn hình kéo giãn được:</strong> Chạy song song 2 ứng dụng; kéo thanh chia ở giữa để chỉnh tỷ lệ (35%–65%) hoặc chạm đúp thanh giữa để đổi chỗ 2 bên.</li>

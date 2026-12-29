@@ -7,12 +7,12 @@ Architectures: iphoneos-arm64
 Components: main
 Description: CarPlayVN — Tweak mo moi app len CarPlay, chia doi man hinh, bong bong toc do GPS, tron am dan duong, ma QR thanh toan va loi chao tieng Viet (Dopamine Rootless iOS 15+).
 MD5Sum:
- 40c91cbe23cda915529fb760020c7027 800 Packages
- f9d2b515a080adb7d1a7241bf184bc2e 555 Packages.gz
- d605415d044ae3f4db8e5c954613c25c 601 Packages.bz2
- fd935053c2dd07c242d0d597bbd9db9b 636 Packages.xz
+ 09a2d12370f047d6f1e1e943c3743a2e 800 Packages
+ fc26a81ef037343747b2f461fabd3eea 555 Packages.gz
+ 2d63919258a1ab6172a2032c07a31932 594 Packages.bz2
+ 86b699e3fbc8c3364a4d26b9aaa79523 632 Packages.xz
 SHA256:
- ee425531b1f35a7fedc31fe6e617184a3c5ad78a1dcba811aab88a3e024bc082 800 Packages
- 65e092b080534119aca4988d48d260a5fc967f50b2d123f6ec664c40a57596a1 555 Packages.gz
- c8214e9169bb414afac8660222c0290af30f46128ddb149b1b7b19d7430d7367 601 Packages.bz2
- e280fcc04b7425f0df8e305210362bbdf29143718cf07af36fc265133fd3ff5f 636 Packages.xz
+ 5449f268d9cc5c228b145ee0479d95ae3c7859180ef3856608fca42de802daeb 800 Packages
+ 9c8b376d785ea59e3bb425f2aa78b4d0407f0d2015ed4531b35b6ba21741735e 555 Packages.gz
+ a7d91bc2ae8efd982cb185bf94c3ed3f639f86508207b6afc877bfe4e889c922 594 Packages.bz2
+ 9fefba80775362f606ad507953f897cf1531620f1aef35117eab9ad87ca205f2 632 Packages.xz

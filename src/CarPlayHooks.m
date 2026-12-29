@@ -180,7 +180,7 @@ static id hook_newApplicationLibrary(id self, SEL _cmd)
             return YES;
         }));
 
-        id allAppsLibrary = objcInvoke_1([objc_getClass("FBSApplicationLibrary") alloc], @"initWithConfiguration:", allAppsConfig);
+        id allAppsLibrary = CPVNAllocInit1(objc_getClass("FBSApplicationLibrary"), @"initWithConfiguration:", allAppsConfig);
         addCarplayDeclarationsToAppLibrary(allAppsLibrary);
 
         NSArray *systemIdentifiers = @[

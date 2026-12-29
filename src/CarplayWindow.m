@@ -182,55 +182,32 @@ static UIScreen *findCarScreen(void)
     return nil;
 }
 
-static id findExternalCADisplay(void)
-{
-    id carDisplay = CPVNGetCarplayCADisplay();
-    if (carDisplay)
-    {
-        return carDisplay;
-    }
-    @try
-    {
-        Class caDisplayClass = objc_getClass("CADisplay");
-        if (!caDisplayClass || !RESPONDS(caDisplayClass, @"displays"))
-        {
-            return nil;
-        }
-        id mainDisplay = RESPONDS(caDisplayClass, @"mainDisplay") ? objcInvoke(caDisplayClass, @"mainDisplay") : nil;
-        for (id display in objcInvoke(caDisplayClass, @"displays"))
-        {
-            if (mainDisplay && [display isEqual:mainDisplay])
-            {
-                continue;
-            }
-            BOOL isExt = RESPONDS(display, @"isExternal") ? objcInvokeT(display, @"isExternal", BOOL) : NO;
-            id currentMode = RESPONDS(display, @"currentMode") ? objcInvoke(display, @"currentMode") : nil;
-            if (isExt || currentMode != nil)
-            {
-                return display;
-            }
-        }
-    }
-    @catch (NSException *e)
-    {
-        CPVNLog(@"findExternalCADisplay error: %@", e);
-    }
-    return nil;
-}
-
 BOOL CPVNIsCarPlayDisplayAvailable(void)
 {
-    return (findCarScreen() != nil || findExternalCADisplay() != nil);
+    return (findCarScreen() != nil || CPVNGetCarplayCADisplay() != nil);
 }
 
 NSString *CPVNCarPlayDisplayDebugSummary(void)
 {
     id avExt = nil;
+    BOOL sessionActive = NO;
+    id carDisplay = nil;
     NSUInteger screenCount = 0;
     NSUInteger displayCount = 0;
     @try
     {
-        avExt = objcInvoke(objc_getClass("AVExternalDevice"), @"currentCarPlayExternalDevice");
+        Class avExtClass = objc_getClass("AVExternalDevice");
+        avExt = avExtClass && RESPONDS(avExtClass, @"currentCarPlayExternalDevice")
+            ? objcInvoke(avExtClass, @"currentCarPlayExternalDevice") : nil;
+        if (avExtClass && RESPONDS(avExtClass, @"isCarPlaySessionActive"))
+        {
+            sessionActive = objcInvokeT(avExtClass, @"isCarPlaySessionActive", BOOL);
+        }
+    }
+    @catch (NSException *e) {}
+    @try
+    {
+        carDisplay = CPVNGetCarplayCADisplay();
     }
     @catch (NSException *e) {}
     @try
@@ -247,9 +224,11 @@ NSString *CPVNCarPlayDisplayDebugSummary(void)
         }
     }
     @catch (NSException *e) {}
-    return [NSString stringWithFormat:@"avExt=%@ carScreen=%@ screens=%lu caDisplays=%lu",
+    return [NSString stringWithFormat:@"avExt=%@ active=%d carScreen=%@ carDisplay=%@ screens=%lu caDisplays=%lu",
             avExt ? @"yes" : @"nil",
+            sessionActive,
             findCarScreen() ? @"yes" : @"nil",
+            carDisplay ? @"yes" : @"nil",
             (unsigned long)screenCount,
             (unsigned long)displayCount];
 }
@@ -482,12 +461,12 @@ static void setupLaunchImageForPane(int idx)
 {
     @try
     {
-        id manifest = [objc_getClass("XBApplicationSnapshotManifest") alloc];
-        if (!RESPONDS(manifest, @"initWithApplicationInfo:") || !RESPONDS(gPanes[idx].application, @"info"))
+        id appInfo = RESPONDS(gPanes[idx].application, @"info") ? objcInvoke(gPanes[idx].application, @"info") : nil;
+        id manifest = appInfo ? CPVNAllocInit1(objc_getClass("XBApplicationSnapshotManifest"), @"initWithApplicationInfo:", appInfo) : nil;
+        if (!manifest)
         {
             return;
         }
-        manifest = objcInvoke_1(manifest, @"initWithApplicationInfo:", objcInvoke(gPanes[idx].application, @"info"));
         id snapshot = nil;
         if (RESPONDS(manifest, @"_allSnapshotGroups"))
         {
@@ -574,34 +553,61 @@ static void launchPaneAtIndex(int idx, NSString *bundleID, int initialOrientatio
     id entity = nil;
     id sceneHandle = nil;
     id sceneIdentity = nil;
-    id entityAlloc = [objc_getClass("SBDeviceApplicationSceneEntity") alloc];
-    if (RESPONDS(entityAlloc, @"initWithApplicationForMainDisplay:"))
+    Class entityCls = objc_getClass("SBDeviceApplicationSceneEntity");
+
+    // Prefer generatingNewPrimarySceneIfRequired:YES so cold apps get a valid sceneHandle on iOS 15+.
+    entity = CPVNAllocInit1Bool(entityCls, @"initWithApplicationForMainDisplay:generatingNewPrimarySceneIfRequired:", app, YES);
+    if (entity)
     {
-        entity = objcInvoke_1(entityAlloc, @"initWithApplicationForMainDisplay:", app);
         sceneHandle = RESPONDS(entity, @"sceneHandle") ? objcInvoke(entity, @"sceneHandle") : nil;
     }
-    else
+    if (!entity || !sceneHandle)
     {
-        id displayIdentity = objcInvoke(manager, @"displayIdentity");
-        sceneIdentity = sceneIdentityFor(app, manager);
-        id request = objcInvoke_3(objc_getClass("SBApplicationSceneHandleRequest"), @"defaultRequestForApplication:sceneIdentity:displayIdentity:", app, sceneIdentity, displayIdentity);
-        assertGotExpectedObject(request, @"SBApplicationSceneHandleRequest");
-        sceneHandle = objcInvoke_1(manager, @"fetchOrCreateApplicationSceneHandleForRequest:", request);
-        entity = objcInvoke_1([objc_getClass("SBDeviceApplicationSceneEntity") alloc], @"initWithApplicationSceneHandle:", sceneHandle);
+        @try
+        {
+            id displayIdentity = manager && RESPONDS(manager, @"displayIdentity") ? objcInvoke(manager, @"displayIdentity") : nil;
+            sceneIdentity = manager ? sceneIdentityFor(app, manager) : nil;
+            Class reqCls = objc_getClass("SBApplicationSceneHandleRequest");
+            if (reqCls && displayIdentity && sceneIdentity && RESPONDS(reqCls, @"defaultRequestForApplication:sceneIdentity:displayIdentity:"))
+            {
+                id request = objcInvoke_3(reqCls, @"defaultRequestForApplication:sceneIdentity:displayIdentity:", app, sceneIdentity, displayIdentity);
+                assertGotExpectedObject(request, @"SBApplicationSceneHandleRequest");
+                sceneHandle = objcInvoke_1(manager, @"fetchOrCreateApplicationSceneHandleForRequest:", request);
+                if (sceneHandle)
+                {
+                    entity = CPVNAllocInit1(entityCls, @"initWithApplicationSceneHandle:", sceneHandle);
+                }
+            }
+        }
+        @catch (NSException *e)
+        {
+            CPVNLogImmediate(@"Pane[%d] legacy entity fallback error for %@: %@", idx, bundleID, e);
+        }
+    }
+    if (!entity)
+    {
+        entity = CPVNAllocInit1(entityCls, @"initWithApplicationForMainDisplay:", app);
+        sceneHandle = entity && RESPONDS(entity, @"sceneHandle") ? objcInvoke(entity, @"sceneHandle") : nil;
     }
     assertGotExpectedObject(entity, @"SBDeviceApplicationSceneEntity");
+    CPVNLogImmediate(@"Pane[%d] entity ready for %@ (sceneHandle=%@)", idx, bundleID, sceneHandle ? @"yes" : @"nil");
 
-    id appVC = objcInvoke_2([objc_getClass("SBAppViewController") alloc], @"initWithIdentifier:andApplicationSceneEntity:", bundleID, entity);
+    id appVC = CPVNAllocInit2(objc_getClass("SBAppViewController"), @"initWithIdentifier:andApplicationSceneEntity:", bundleID, entity);
     assertGotExpectedObject(appVC, @"SBAppViewController");
     gPanes[idx].appViewController = appVC;
     retainPaneObject(appVC);
+    CPVNLogImmediate(@"Pane[%d] appVC ready for %@", idx, bundleID);
 
-    @try { ((void (*)(id, SEL, BOOL))objc_msgSend)(appVC, NSSelectorFromString(@"setIgnoresOcclusions:"), NO); } @catch (NSException *e) {}
+    if (RESPONDS(appVC, @"setIgnoresOcclusions:"))
+    {
+        @try { ((void (*)(id, SEL, BOOL))objc_msgSend)(appVC, NSSelectorFromString(@"setIgnoresOcclusions:"), NO); } @catch (NSException *e) {}
+    }
     @try { setIvar(appVC, @"_currentMode", @(2)); } @catch (NSException *e) {}
     @try { objcInvoke(getIvar(appVC, @"_activationSettings"), @"clearActivationSettings"); } @catch (NSException *e) {}
 
     id transaction = ((id (*)(id, SEL, id, BOOL))objc_msgSend)(appVC, NSSelectorFromString(@"_createSceneUpdateTransactionForApplicationSceneEntity:deliveringActions:"), entity, YES);
     assertGotExpectedObject(transaction, @"SBApplicationSceneUpdateTransaction");
+    CPVNLogImmediate(@"Pane[%d] transaction created for %@", idx, bundleID);
 
     NSMutableArray *transactions = nil;
     @try { transactions = getIvar(appVC, @"_activeTransitions"); } @catch (NSException *e) {}
@@ -658,13 +664,23 @@ static void launchPaneAtIndex(int idx, NSString *bundleID, int initialOrientatio
     objcInvoke(transaction, @"begin");
     objcInvoke(appVC, @"_createSceneViewController");
 
-    id factory = objcInvoke(objc_getClass("SBApplicationSceneView"), @"defaultDisplayModeAnimationFactory");
-    id appView = objcInvoke(appVC, @"appView");
-    ((void (*)(id, SEL, long long, id, id))objc_msgSend)(appView, NSSelectorFromString(@"setDisplayMode:animationFactory:completion:"), 4, factory, nil);
+    Class appSceneViewCls = objc_getClass("SBApplicationSceneView");
+    id factory = (appSceneViewCls && RESPONDS(appSceneViewCls, @"defaultDisplayModeAnimationFactory"))
+        ? objcInvoke(appSceneViewCls, @"defaultDisplayModeAnimationFactory") : nil;
+    id appView = RESPONDS(appVC, @"appView") ? objcInvoke(appVC, @"appView") : nil;
+    if (appView && RESPONDS(appView, @"setDisplayMode:animationFactory:completion:"))
+    {
+        ((void (*)(id, SEL, long long, id, id))objc_msgSend)(appView, NSSelectorFromString(@"setDisplayMode:animationFactory:completion:"), 4, factory, nil);
+    }
+    else if (RESPONDS(appVC, @"setDisplayMode:animationFactory:completion:"))
+    {
+        ((void (*)(id, SEL, long long, id, id))objc_msgSend)(appVC, NSSelectorFromString(@"setDisplayMode:animationFactory:completion:"), 4, factory, nil);
+    }
     [[appVC view] setBackgroundColor:[UIColor clearColor]];
 
     setupLaunchImageForPane(idx);
     [container addSubview:[appVC view]];
+    CPVNLogImmediate(@"Pane[%d] view attached for %@", idx, bundleID);
 
     @try
     {
@@ -681,10 +697,9 @@ static void launchPaneAtIndex(int idx, NSString *bundleID, int initialOrientatio
         {
             sceneID = objcInvoke(sceneHandle, @"sceneIdentifier");
         }
-        id monitor = [objc_getClass("FBSceneMonitor") alloc];
-        if (sceneID && RESPONDS(monitor, @"initWithSceneID:"))
+        id m = sceneID ? CPVNAllocInit1(objc_getClass("FBSceneMonitor"), @"initWithSceneID:", sceneID) : nil;
+        if (m)
         {
-            id m = objcInvoke_1(monitor, @"initWithSceneID:", sceneID);
             objcInvoke_1(m, @"setDelegate:", CPVNWindowTarget());
             gPanes[idx].sceneMonitor = m;
             retainPaneObject(m);
@@ -697,18 +712,31 @@ static void launchPaneAtIndex(int idx, NSString *bundleID, int initialOrientatio
 
     if (!w_testMode)
     {
-        id mainLayoutClass = objc_getClass("SBMainDisplaySceneLayoutViewController");
-        if (RESPONDS(mainLayoutClass, @"mainDisplaySceneLayoutViewController"))
+        @try
         {
-            id layout = objcInvoke(mainLayoutClass, @"mainDisplaySceneLayoutViewController");
-            for (id controller in objcInvoke(layout, @"appViewControllers"))
+            id mainLayoutClass = objc_getClass("SBMainDisplaySceneLayoutViewController");
+            if (RESPONDS(mainLayoutClass, @"mainDisplaySceneLayoutViewController"))
             {
-                id sceneView = objcInvoke(objcInvoke(controller, @"_applicationSceneViewController"), @"_sceneView");
-                if (sceneHandle && [objcInvoke(sceneView, @"sceneHandle") isEqual:sceneHandle] && RESPONDS(sceneView, @"cpvn_drawCarplayPlaceholder"))
+                id layout = objcInvoke(mainLayoutClass, @"mainDisplaySceneLayoutViewController");
+                if (RESPONDS(layout, @"appViewControllers"))
                 {
-                    objcInvoke(sceneView, @"cpvn_drawCarplayPlaceholder");
+                    for (id controller in objcInvoke(layout, @"appViewControllers"))
+                    {
+                        id appSceneVC = RESPONDS(controller, @"_applicationSceneViewController") ? objcInvoke(controller, @"_applicationSceneViewController") : nil;
+                        id sceneView = (appSceneVC && RESPONDS(appSceneVC, @"_sceneView")) ? objcInvoke(appSceneVC, @"_sceneView") : nil;
+                        if (sceneView && sceneHandle && RESPONDS(sceneView, @"sceneHandle")
+                            && [objcInvoke(sceneView, @"sceneHandle") isEqual:sceneHandle]
+                            && RESPONDS(sceneView, @"cpvn_drawCarplayPlaceholder"))
+                        {
+                            objcInvoke(sceneView, @"cpvn_drawCarplayPlaceholder");
+                        }
+                    }
                 }
             }
+        }
+        @catch (NSException *e)
+        {
+            CPVNLog(@"Placeholder setup[%d] failed: %@", idx, e);
         }
     }
 }
@@ -1119,26 +1147,29 @@ static void createRootWindow(void)
         id displayConfiguration = RESPONDS(carScreen, @"displayConfiguration") ? objcInvoke(carScreen, @"displayConfiguration") : nil;
         if (!displayConfiguration)
         {
-            id carDisplay = findExternalCADisplay();
-            id config = [objc_getClass("FBSDisplayConfiguration") alloc];
-            if (carDisplay && RESPONDS(config, @"initWithCADisplay:isMainDisplay:"))
+            id carDisplay = CPVNGetCarplayCADisplay();
+            if (carDisplay)
             {
-                displayConfiguration = ((id (*)(id, SEL, id, BOOL))objc_msgSend)(config, NSSelectorFromString(@"initWithCADisplay:isMainDisplay:"), carDisplay, NO);
+                displayConfiguration = CPVNAllocInit1Bool(objc_getClass("FBSDisplayConfiguration"), @"initWithCADisplay:isMainDisplay:", carDisplay, NO);
             }
         }
         if (!displayConfiguration)
         {
             [NSException raise:@"CarPlayVN" format:@"CarPlay display not found (is CarPlay connected?)"];
         }
-        id rootSceneWindow = [objc_getClass("UIRootSceneWindow") alloc];
-        if (RESPONDS(rootSceneWindow, @"initWithDisplayConfiguration:"))
+        id rootSceneWindow = CPVNAllocInit1(objc_getClass("UIRootSceneWindow"), @"initWithDisplayConfiguration:", displayConfiguration);
+        if (rootSceneWindow)
         {
-            w_root = objcInvoke_1(rootSceneWindow, @"initWithDisplayConfiguration:", displayConfiguration);
+            w_root = rootSceneWindow;
         }
-        else
+        else if (carScreen)
         {
             w_root = [[UIWindow alloc] initWithFrame:[carScreen bounds]];
             [w_root setScreen:carScreen];
+        }
+        else
+        {
+            [NSException raise:@"CarPlayVN" format:@"Unable to create CarPlay root window"];
         }
         w_canvas = [[UIView alloc] initWithFrame:w_root.bounds];
         w_canvas.layer.cornerRadius = 13.0f;
@@ -1147,6 +1178,7 @@ static void createRootWindow(void)
     w_canvas.layer.masksToBounds = YES;
     w_canvas.backgroundColor = [UIColor blackColor];
     [w_root addSubview:w_canvas];
+    CPVNLogImmediate(@"createRootWindow ready (testMode=%d, root=%@, canvas=%@)", w_testMode, w_root ? NSStringFromClass([w_root class]) : @"nil", NSStringFromCGRect(w_canvas.bounds));
 }
 
 static void setupWallpaper(void)
@@ -1411,11 +1443,7 @@ static void commonWindowSetup(BOOL forceTestMode)
 
     @try
     {
-        id session = [objc_getClass("CARSessionStatus") alloc];
-        if (RESPONDS(session, @"initForCarPlayShell"))
-        {
-            w_sessionStatus = objcInvoke(session, @"initForCarPlayShell");
-        }
+        w_sessionStatus = CPVNAllocInit0(objc_getClass("CARSessionStatus"), @"initForCarPlayShell");
     }
     @catch (NSException *e) {}
 
@@ -1432,17 +1460,20 @@ static void finishWindowLaunch(void)
 
     if (CPVNSpeedBubbleEnabled())
     {
-        CPVNSpeedBubbleAttachToView(w_canvas);
+        @try
+        {
+            CPVNSpeedBubbleAttachToView(w_canvas);
+        }
+        @catch (NSException *e)
+        {
+            CPVNLog(@"SpeedBubble attach failed: %@", e);
+        }
     }
 
     w_root.alpha = 0.0;
-    if (w_testMode)
+    w_root.hidden = NO;
+    if (!w_testMode)
     {
-        [w_root makeKeyAndVisible];
-    }
-    else
-    {
-        w_root.hidden = NO;
         CPVNSetScreenBlanked(0);
     }
     [UIView animateWithDuration:0.35 animations:CPVN_HEAP(^{
@@ -1459,7 +1490,14 @@ static void finishWindowLaunch(void)
         setupDock();
         if (CPVNSpeedBubbleEnabled())
         {
-            CPVNSpeedBubbleAttachToView(w_canvas);
+            @try
+            {
+                CPVNSpeedBubbleAttachToView(w_canvas);
+            }
+            @catch (NSException *e)
+            {
+                CPVNLog(@"SpeedBubble re-attach failed: %@", e);
+            }
         }
         else
         {
@@ -1471,6 +1509,7 @@ static void finishWindowLaunch(void)
 
     setupTapToExitFullscreen();
     startOrientationPolling();
+    CPVNLogImmediate(@"finishWindowLaunch complete (testMode=%d, isSplit=%d, rootHidden=%d)", w_testMode, w_isSplit, w_root.hidden);
 }
 
 void CPVNWindowLaunchSingle(NSString *bundleID, BOOL forceTestMode)
@@ -1480,10 +1519,10 @@ void CPVNWindowLaunchSingle(NSString *bundleID, BOOL forceTestMode)
         return;
     }
     CPVNPrefsReload();
-    commonWindowSetup(forceTestMode);
     w_isSplit = NO;
     @try
     {
+        commonWindowSetup(forceTestMode);
         launchPaneAtIndex(0, bundleID, UIInterfaceOrientationLandscapeRight);
         w_fullscreen = CPVNStartFullscreen();
         finishWindowLaunch();
@@ -1491,7 +1530,7 @@ void CPVNWindowLaunchSingle(NSString *bundleID, BOOL forceTestMode)
         {
             showExitButtonBriefly();
         }
-        CPVNLog(@"Single launch ready: %@ (testMode=%d)", bundleID, w_testMode);
+        CPVNLogImmediate(@"Single launch ready: %@ (testMode=%d)", bundleID, w_testMode);
     }
     @catch (NSException *e)
     {
@@ -1513,14 +1552,14 @@ void CPVNWindowLaunchSplit(NSString *leftBundleID, NSString *rightBundleID, BOOL
         return;
     }
     CPVNPrefsReload();
-    commonWindowSetup(forceTestMode);
     w_isSplit = YES;
     @try
     {
+        commonWindowSetup(forceTestMode);
         launchPaneAtIndex(0, leftBundleID, UIInterfaceOrientationPortrait);
         launchPaneAtIndex(1, rightBundleID, UIInterfaceOrientationPortrait);
         finishWindowLaunch();
-        CPVNLog(@"Split launch ready: %@ | %@ (testMode=%d)", leftBundleID, rightBundleID, w_testMode);
+        CPVNLogImmediate(@"Split launch ready: %@ | %@ (testMode=%d)", leftBundleID, rightBundleID, w_testMode);
     }
     @catch (NSException *e)
     {

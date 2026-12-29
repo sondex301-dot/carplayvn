@@ -93,6 +93,7 @@ static void doLaunchSingle(NSString *identifier, BOOL forceTestMode)
     }
     @try
     {
+        CPVNLogImmediate(@"Launching single %@ (forceTest=%d, prefTest=%d, %@)", identifier, forceTestMode, CPVNTestOnMainScreen(), CPVNCarPlayDisplayDebugSummary());
         gActiveSingleBundleID = [identifier copy];
         gActiveWasSplit = NO;
         CPVNWindowLaunchSingle(identifier, forceTestMode);
@@ -100,7 +101,7 @@ static void doLaunchSingle(NSString *identifier, BOOL forceTestMode)
     }
     @catch (NSException *e)
     {
-        CPVNLog(@"Single launch failed for %@: %@", identifier, e);
+        CPVNLogImmediate(@"Single launch failed for %@: %@", identifier, e);
         [gCPVNLockAssertions removeObject:identifier];
         gActiveSingleBundleID = nil;
         postLaunchResult(@"error", e.reason ?: e.name, @"single", identifier, nil);
@@ -160,6 +161,7 @@ static void doLaunchSplit(NSString *leftID, NSString *rightID, BOOL forceTestMod
     }
     @try
     {
+        CPVNLogImmediate(@"Launching split %@ | %@ (forceTest=%d, prefTest=%d, %@)", leftID, rightID, forceTestMode, CPVNTestOnMainScreen(), CPVNCarPlayDisplayDebugSummary());
         gActiveSingleBundleID = nil;
         gActiveWasSplit = YES;
         CPVNWindowLaunchSplit(leftID, rightID, forceTestMode);
@@ -167,7 +169,7 @@ static void doLaunchSplit(NSString *leftID, NSString *rightID, BOOL forceTestMod
     }
     @catch (NSException *e)
     {
-        CPVNLog(@"Split launch failed (%@ | %@): %@", leftID, rightID, e);
+        CPVNLogImmediate(@"Split launch failed (%@ | %@): %@", leftID, rightID, e);
         [gCPVNLockAssertions removeObject:leftID];
         [gCPVNLockAssertions removeObject:rightID];
         gActiveWasSplit = NO;

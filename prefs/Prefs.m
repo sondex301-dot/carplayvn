@@ -192,11 +192,12 @@ static void attachObserversIfNeeded(id self)
                 return;
             }
             UIViewController *presenter = strongVC.presentedViewController ?: (strongVC.navigationController.topViewController ?: strongVC);
-            if (!presenter || !presenter.view.window || [presenter isKindOfClass:[UIAlertController class]])
+            if (!presenter || !presenter.view.window || presenter.presentedViewController || [presenter isKindOfClass:[UIAlertController class]])
             {
                 return;
             }
             NSString *message = [info[@"message"] isKindOfClass:[NSString class]] ? info[@"message"] : CPVN_L(@"Không thể mở ứng dụng.", @"Failed to launch app.");
+            CPVNLog(@"Launch result: status=%@ mode=%@ msg=%@", status, info[@"mode"], message);
             if ([status isEqualToString:@"no_carplay"])
             {
                 NSString *mode = [info[@"mode"] isKindOfClass:[NSString class]] ? info[@"mode"] : @"single";
@@ -265,7 +266,6 @@ static void root_viewDidLoad(id self, SEL _cmd)
     objc_setAssociatedObject(self, &kTableKey, table, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     attachObserversIfNeeded(self);
-    requestAppList();
     CPVNLog(@"CPVNRootController viewDidLoad (v%@)", CPVN_VERSION);
 }
 
@@ -353,8 +353,8 @@ static NSString *root_footer(id self, SEL _cmd, UITableView *tv, NSInteger secti
         case CPVNSectionUtilities:
             return CPVN_L(@"Trộn âm dẫn đường giúp cảnh báo giọng nói Navitel / Vietmap / Maps không làm ngắt nhạc đang phát.", @"Audio mixing keeps Navitel / Vietmap / Maps voice prompts from pausing your music.");
         case CPVNSectionDiagnostics:
-            return CPVN_L(@"Tài nguyên tùy chỉnh tại /var/mobile/Documents/CarPlayVN/:\n• wallpaper.jpg / wallpaper.png (hình nền)\n• qr.png / qr.jpg (ảnh mã QR ngân hàng)\n• greeting.mp3 / greeting.m4a / greeting.wav (âm thanh chào mừng)\n\nCarPlayVN v1.0.2 — Dopamine Rootless (iOS 15+)",
-                          @"Custom assets folder /var/mobile/Documents/CarPlayVN/:\n• wallpaper.jpg / wallpaper.png (custom wallpaper)\n• qr.png / qr.jpg (payment QR image)\n• greeting.mp3 / greeting.m4a / greeting.wav (greeting sound)\n\nCarPlayVN v1.0.2 — Dopamine Rootless (iOS 15+)");
+            return CPVN_L(@"Tài nguyên tùy chỉnh tại /var/mobile/Documents/CarPlayVN/:\n• wallpaper.jpg / wallpaper.png (hình nền)\n• qr.png / qr.jpg (ảnh mã QR ngân hàng)\n• greeting.mp3 / greeting.m4a / greeting.wav (âm thanh chào mừng)\n\nCarPlayVN v1.0.3 — Dopamine Rootless (iOS 15+)",
+                          @"Custom assets folder /var/mobile/Documents/CarPlayVN/:\n• wallpaper.jpg / wallpaper.png (custom wallpaper)\n• qr.png / qr.jpg (payment QR image)\n• greeting.mp3 / greeting.m4a / greeting.wav (greeting sound)\n\nCarPlayVN v1.0.3 — Dopamine Rootless (iOS 15+)");
         default:
             return nil;
     }
@@ -712,10 +712,12 @@ static void root_didSelect(id self, SEL _cmd, UITableView *tv, NSIndexPath *ip)
             {
                 NSString *left = CPVNSplitLeftApp();
                 NSString *right = CPVNSplitRightApp();
+                BOOL testMode = CPVNTestOnMainScreen();
+                CPVNLog(@"User tapped Launch Split (%@ | %@, testMode=%d)", left, right, testMode);
                 [DistCenter() postNotificationName:CPVN_LAUNCH_SPLIT_NOTIFICATION object:nil userInfo:@{
                     @"left": left ?: @"",
                     @"right": right ?: @"",
-                    @"testMode": @(CPVNTestOnMainScreen())
+                    @"testMode": @(testMode)
                 }];
                 return;
             }
@@ -837,9 +839,11 @@ static void list_didSelect(id self, SEL _cmd, UITableView *tv, NSIndexPath *ip)
     CPVNAppListMode mode = modeOf(self);
     if (mode == CPVNAppListModeLaunch)
     {
+        BOOL testMode = CPVNTestOnMainScreen();
+        CPVNLog(@"User tapped Launch Single (%@, testMode=%d)", bundleID, testMode);
         [DistCenter() postNotificationName:CPVN_LAUNCH_NOTIFICATION object:nil userInfo:@{
             @"identifier": bundleID,
-            @"testMode": @(CPVNTestOnMainScreen())
+            @"testMode": @(testMode)
         }];
         return;
     }

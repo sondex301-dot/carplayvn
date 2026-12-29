@@ -104,7 +104,7 @@
 
     <div class="actions">
       <a class="btn primary" id="sileo-btn" href="sileo://source/">Thêm nguồn vào Sileo</a>
-      <a class="btn" href="./debs/com.carplayvn.tweak_1.0.2_iphoneos-arm64.deb">Tải trực tiếp com.carplayvn.tweak_1.0.2_iphoneos-arm64.deb</a>
+      <a class="btn" href="./debs/com.carplayvn.tweak_1.0.3_iphoneos-arm64.deb">Tải trực tiếp com.carplayvn.tweak_1.0.3_iphoneos-arm64.deb</a>
     </div>
 
     <div class="note">
@@ -112,9 +112,10 @@
       Lưu ý: Sao chép URL này sau khi bạn đưa thư mục <code>repo/</code> lên GitHub Pages hoặc Cloudflare Pages.
     </div>
 
-    <h2>Tính năng chính (v1.0.2)</h2>
+    <h2>Tính năng chính (v1.0.3)</h2>
     <ul>
-      <li><strong>Mới trong v1.0.2:</strong> Sửa lỗi văng Cài đặt khi vào/thoát CarPlayVN do xung đột ARC <code>dealloc</code>; bổ sung <code>Preferences.log</code> chẩn đoán và gia cố vòng đời observer.</li>
+      <li><strong>Mới trong v1.0.3:</strong> Sửa lỗi văng SpringBoard khi ấn <em>Mở Chia đôi màn hình ngay</em> do nhận nhầm <code>CADisplay</code> ảo trên iOS 15 và lỗi giải phóng bộ nhớ ARC khi khởi tạo cửa sổ; bỏ <code>makeKeyAndVisible</code> ở Chế độ thử nghiệm, ghi log đồng bộ từng bước khởi chạy và sửa gọi lặp danh sách ứng dụng.</li>
+      <li><strong>Có từ v1.0.2:</strong> Sửa lỗi văng Cài đặt khi vào/thoát CarPlayVN do xung đột ARC <code>dealloc</code>; bổ sung <code>Preferences.log</code> chẩn đoán và gia cố vòng đời observer.</li>
       <li><strong>Có từ v1.0.1:</strong> Đồng bộ cài đặt qua <code>CFPreferences</code> &amp; SpringBoard (sửa lỗi lưu Chế độ thử nghiệm), mở rộng nhận diện màn hình CarPlay, cảnh báo kèm nút bật thử nghiệm 1 chạm khi chưa cắm xe, kiểm tra app chia đôi đã cài, và chuyển tiếp <code>CarPlay.log</code> qua SpringBoard.</li>
       <li><strong>Mở mọi ứng dụng lên CarPlay:</strong> Hỗ trợ các app không có CarPlay gốc (Grab Driver, Xanh SM, be, YouTube, TikTok, VTVgo, Zalo, Navitel…).</li>
       <li><strong>Chia đôi màn hình kéo giãn được:</strong> Chạy song song 2 ứng dụng; kéo thanh chia ở giữa để chỉnh tỷ lệ (35%–65%) hoặc chạm đúp thanh giữa để đổi chỗ 2 bên.</li>
@@ -130,7 +131,7 @@
     <h2>Cách cài đặt</h2>
     <ul>
       <li><strong>Cách 1 (Sileo Repo):</strong> Đưa thư mục <code>repo/</code> lên GitHub Pages hoặc Cloudflare Pages, mở trang bằng Safari trên iPhone và bấm <em>Thêm nguồn vào Sileo</em>.</li>
-      <li><strong>Cách 2 (Cài file .deb trực tiếp):</strong> Chép <code>com.carplayvn.tweak_1.0.2_iphoneos-arm64.deb</code> vào iPhone → mở bằng <strong>Filza</strong> → chọn <em>Install</em> (hoặc chia sẻ trực tiếp sang <strong>Sileo</strong>) → nhấn <em>Restart SpringBoard</em>.</li>
+      <li><strong>Cách 2 (Cài file .deb trực tiếp):</strong> Chép <code>com.carplayvn.tweak_1.0.3_iphoneos-arm64.deb</code> vào iPhone → mở bằng <strong>Filza</strong> → chọn <em>Install</em> (hoặc chia sẻ trực tiếp sang <strong>Sileo</strong>) → nhấn <em>Restart SpringBoard</em>.</li>
     </ul>
 
     <h2>Thư mục tài nguyên tùy chỉnh</h2>

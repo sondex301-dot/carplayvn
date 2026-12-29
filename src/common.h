@@ -19,7 +19,7 @@
 #endif
 
 // ---- Paths ----
-#define CPVN_VERSION @"1.0.2"
+#define CPVN_VERSION @"1.0.3"
 #define CPVN_LOG_DIR @"/var/mobile/Library/Logs/CarPlayVN"
 #define CPVN_ASSETS_DIR @"/var/mobile/Documents/CarPlayVN"
 #define CPVN_PREFS_DOMAIN @"com.carplayvn.preferences"
@@ -63,6 +63,7 @@ static inline BOOL CPVNIsEnglish(void)
 
 // ---- Logging & Hooking Helpers (Utilities.m) ----
 CPVN_EXTERN void CPVNLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+CPVN_EXTERN void CPVNLogImmediate(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 CPVN_EXTERN void CPVNWriteLogForProcess(NSString *processName, NSString *line);
 CPVN_EXTERN void CPVNDumpDiagnostics(NSString *processTag);
 CPVN_EXTERN BOOL CPVNHookInstance(Class cls, NSString *selector, void *replacement, void **original);
@@ -80,6 +81,58 @@ CPVN_EXTERN void CPVNAddMethod(Class cls, NSString *selector, void *imp, const c
 #define objcInvoke_1(a, b, c) ((id (*)(id, SEL, typeof(c)))objc_msgSend)(a, NSSelectorFromString(b), c)
 #define objcInvoke_2(a, b, c, d) ((id (*)(id, SEL, typeof(c), typeof(d)))objc_msgSend)(a, NSSelectorFromString(b), c, d)
 #define objcInvoke_3(a, b, c, d, e) ((id (*)(id, SEL, typeof(c), typeof(d), typeof(e)))objc_msgSend)(a, NSSelectorFromString(b), c, d, e)
+
+// ARC-safe dynamic alloc+init helpers: keep raw void* across alloc and init so ARC never releases
+// the pre-init pointer after init consumes it (prevents double-free when init returns nil or replaces self).
+static inline id CPVNAllocInit0(Class cls, NSString *initSelName)
+{
+    SEL sel = initSelName ? NSSelectorFromString(initSelName) : NULL;
+    if (!cls || !sel || ![cls instancesRespondToSelector:sel]) return nil;
+    void *raw = ((void *(*)(Class, SEL))objc_msgSend)(cls, @selector(alloc));
+    if (!raw) return nil;
+    void *res = ((void *(*)(void *, SEL))objc_msgSend)(raw, sel);
+    return (__bridge_transfer id)res;
+}
+
+static inline id CPVNAllocInit1(Class cls, NSString *initSelName, id arg1)
+{
+    SEL sel = initSelName ? NSSelectorFromString(initSelName) : NULL;
+    if (!cls || !sel || ![cls instancesRespondToSelector:sel]) return nil;
+    void *raw = ((void *(*)(Class, SEL))objc_msgSend)(cls, @selector(alloc));
+    if (!raw) return nil;
+    void *res = ((void *(*)(void *, SEL, id))objc_msgSend)(raw, sel, arg1);
+    return (__bridge_transfer id)res;
+}
+
+static inline id CPVNAllocInit1Bool(Class cls, NSString *initSelName, id arg1, BOOL arg2)
+{
+    SEL sel = initSelName ? NSSelectorFromString(initSelName) : NULL;
+    if (!cls || !sel || ![cls instancesRespondToSelector:sel]) return nil;
+    void *raw = ((void *(*)(Class, SEL))objc_msgSend)(cls, @selector(alloc));
+    if (!raw) return nil;
+    void *res = ((void *(*)(void *, SEL, id, BOOL))objc_msgSend)(raw, sel, arg1, arg2);
+    return (__bridge_transfer id)res;
+}
+
+static inline id CPVNAllocInit1UInt(Class cls, NSString *initSelName, NSUInteger arg1)
+{
+    SEL sel = initSelName ? NSSelectorFromString(initSelName) : NULL;
+    if (!cls || !sel || ![cls instancesRespondToSelector:sel]) return nil;
+    void *raw = ((void *(*)(Class, SEL))objc_msgSend)(cls, @selector(alloc));
+    if (!raw) return nil;
+    void *res = ((void *(*)(void *, SEL, NSUInteger))objc_msgSend)(raw, sel, arg1);
+    return (__bridge_transfer id)res;
+}
+
+static inline id CPVNAllocInit2(Class cls, NSString *initSelName, id arg1, id arg2)
+{
+    SEL sel = initSelName ? NSSelectorFromString(initSelName) : NULL;
+    if (!cls || !sel || ![cls instancesRespondToSelector:sel]) return nil;
+    void *raw = ((void *(*)(Class, SEL))objc_msgSend)(cls, @selector(alloc));
+    if (!raw) return nil;
+    void *res = ((void *(*)(void *, SEL, id, id))objc_msgSend)(raw, sel, arg1, arg2);
+    return (__bridge_transfer id)res;
+}
 
 #define assertGotExpectedObject(obj, type) \
     if (!obj || ![obj isKindOfClass:NSClassFromString(type)]) \

@@ -140,7 +140,7 @@ static void applyOrientation(void)
         Class geometryClass = NSClassFromString(@"UIWindowSceneGeometryPreferencesIOS");
         if (geometryClass && [windowScene respondsToSelector:reqGeomSel])
         {
-            id prefs = ((id (*)(id, SEL, NSUInteger))objc_msgSend)([geometryClass alloc], NSSelectorFromString(@"initWithInterfaceOrientations:"), maskForOrientation(orientation));
+            id prefs = CPVNAllocInit1UInt(geometryClass, @"initWithInterfaceOrientations:", maskForOrientation(orientation));
             id errHandler = CPVN_HEAP(^(NSError *error) {
                 CPVNLog(@"Geometry update refused: %@", error);
             });
