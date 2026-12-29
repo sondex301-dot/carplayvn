@@ -1,11 +1,91 @@
 #import "common.h"
+#import <sys/stat.h>
 
 static NSDictionary *gCPVNPrefs;
 
+static void persistPrefsDictionary(NSDictionary *dict)
+{
+    if (!dict)
+    {
+        return;
+    }
+    CFStringRef domain = (__bridge CFStringRef)CPVN_PREFS_DOMAIN;
+    for (NSString *key in dict)
+    {
+        if (![key isKindOfClass:[NSString class]])
+        {
+            continue;
+        }
+        CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)dict[key], domain);
+    }
+    CFPreferencesAppSynchronize(domain);
+
+    [dict writeToFile:CPVN_PREFS_PLIST atomically:YES];
+    chmod([CPVN_PREFS_PLIST fileSystemRepresentation], 0644);
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:CPVN_ASSETS_DIR])
+    {
+        [fm createDirectoryAtPath:CPVN_ASSETS_DIR withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+    [dict writeToFile:CPVN_PREFS_FALLBACK_PLIST atomically:YES];
+    chmod([CPVN_PREFS_FALLBACK_PLIST fileSystemRepresentation], 0644);
+}
+
 void CPVNPrefsReload(void)
 {
-    NSDictionary *prefs = [[NSDictionary alloc] initWithContentsOfFile:CPVN_PREFS_PLIST];
-    gCPVNPrefs = prefs ?: @{};
+    NSMutableDictionary *merged = [NSMutableDictionary dictionary];
+
+    NSDictionary *fallback = [[NSDictionary alloc] initWithContentsOfFile:CPVN_PREFS_FALLBACK_PLIST];
+    if ([fallback isKindOfClass:[NSDictionary class]])
+    {
+        [merged addEntriesFromDictionary:fallback];
+    }
+
+    NSDictionary *disk = [[NSDictionary alloc] initWithContentsOfFile:CPVN_PREFS_PLIST];
+    if ([disk isKindOfClass:[NSDictionary class]])
+    {
+        [merged addEntriesFromDictionary:disk];
+    }
+
+    CFStringRef domain = (__bridge CFStringRef)CPVN_PREFS_DOMAIN;
+    CFPreferencesAppSynchronize(domain);
+    CFDictionaryRef cfDict = CFPreferencesCopyMultiple(NULL, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (cfDict)
+    {
+        NSDictionary *cfPrefs = (__bridge_transfer NSDictionary *)cfDict;
+        [merged addEntriesFromDictionary:cfPrefs];
+    }
+
+    gCPVNPrefs = [merged copy];
+}
+
+NSDictionary *CPVNPrefsSnapshot(void)
+{
+    if (!gCPVNPrefs)
+    {
+        CPVNPrefsReload();
+    }
+    return [gCPVNPrefs copy] ?: @{};
+}
+
+void CPVNPrefsApplyDictionary(NSDictionary *dict, BOOL persistToDisk)
+{
+    if (![dict isKindOfClass:[NSDictionary class]] || dict.count == 0)
+    {
+        return;
+    }
+    if (!gCPVNPrefs)
+    {
+        CPVNPrefsReload();
+    }
+    NSMutableDictionary *copy = [gCPVNPrefs mutableCopy] ?: [NSMutableDictionary dictionary];
+    [copy addEntriesFromDictionary:dict];
+    gCPVNPrefs = [copy copy];
+    if (persistToDisk)
+    {
+        persistPrefsDictionary(gCPVNPrefs);
+    }
 }
 
 static id prefValue(NSString *key, id fallback)
@@ -20,21 +100,39 @@ static id prefValue(NSString *key, id fallback)
 
 void CPVNPrefsSet(NSString *key, id value)
 {
+    if (!key)
+    {
+        return;
+    }
     if (!gCPVNPrefs)
     {
         CPVNPrefsReload();
     }
-    NSMutableDictionary *copy = [gCPVNPrefs mutableCopy];
+    NSMutableDictionary *copy = [gCPVNPrefs mutableCopy] ?: [NSMutableDictionary dictionary];
+    CFStringRef domain = (__bridge CFStringRef)CPVN_PREFS_DOMAIN;
     if (value)
     {
         copy[key] = value;
+        CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)value, domain);
     }
     else
     {
         [copy removeObjectForKey:key];
+        CFPreferencesSetAppValue((__bridge CFStringRef)key, NULL, domain);
     }
-    gCPVNPrefs = copy;
+    CFPreferencesAppSynchronize(domain);
+    gCPVNPrefs = [copy copy];
+
     [gCPVNPrefs writeToFile:CPVN_PREFS_PLIST atomically:YES];
+    chmod([CPVN_PREFS_PLIST fileSystemRepresentation], 0644);
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:CPVN_ASSETS_DIR])
+    {
+        [fm createDirectoryAtPath:CPVN_ASSETS_DIR withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+    [gCPVNPrefs writeToFile:CPVN_PREFS_FALLBACK_PLIST atomically:YES];
+    chmod([CPVN_PREFS_FALLBACK_PLIST fileSystemRepresentation], 0644);
 }
 
 NSArray<NSString *> *CPVNExcludedApps(void)

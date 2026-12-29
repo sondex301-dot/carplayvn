@@ -2,42 +2,34 @@
 #import <substrate.h>
 #import <mach-o/dyld.h>
 
-static NSString *CPVNLogPath(void)
+static dispatch_queue_t cpvnLogQueue(void)
 {
-    static NSString *path = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSString *proc = [[NSProcessInfo processInfo] processName] ?: @"unknown";
-        path = [CPVN_LOG_DIR stringByAppendingPathComponent:[proc stringByAppendingString:@".log"]];
-        [[NSFileManager defaultManager] createDirectoryAtPath:CPVN_LOG_DIR withIntermediateDirectories:YES attributes:nil error:nil];
-    });
-    return path;
-}
-
-void CPVNLog(NSString *format, ...)
-{
-    va_list args;
-    va_start(args, format);
-    NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
-    va_end(args);
-
-    NSLog(@"[CarPlayVN] %@", message);
-
     static dispatch_queue_t queue;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         queue = dispatch_queue_create("com.carplayvn.log", DISPATCH_QUEUE_SERIAL);
     });
+    return queue;
+}
 
-    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
-    [formatter setDateFormat:@"MM-dd HH:mm:ss"];
-    NSString *line = [NSString stringWithFormat:@"%@ %@\n", [formatter stringFromDate:[NSDate date]], message];
+void CPVNWriteLogForProcess(NSString *processName, NSString *line)
+{
+    if (!line || line.length == 0)
+    {
+        return;
+    }
+    NSString *safeProc = (processName && processName.length > 0) ? processName : @"unknown";
+    NSString *formattedLine = [line hasSuffix:@"\n"] ? line : [line stringByAppendingString:@"\n"];
 
-    dispatch_async(queue, ^{
+    dispatch_async(cpvnLogQueue(), CPVN_HEAP(^{
         @try
         {
-            NSString *path = CPVNLogPath();
             NSFileManager *fm = [NSFileManager defaultManager];
+            if (![fm fileExistsAtPath:CPVN_LOG_DIR])
+            {
+                [fm createDirectoryAtPath:CPVN_LOG_DIR withIntermediateDirectories:YES attributes:nil error:nil];
+            }
+            NSString *path = [CPVN_LOG_DIR stringByAppendingPathComponent:[safeProc stringByAppendingString:@".log"]];
             if (![fm fileExistsAtPath:path])
             {
                 [fm createFileAtPath:path contents:nil attributes:nil];
@@ -54,11 +46,45 @@ void CPVNLog(NSString *format, ...)
             }
             NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
             [handle seekToEndOfFile];
-            [handle writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+            [handle writeData:[formattedLine dataUsingEncoding:NSUTF8StringEncoding]];
             [handle closeFile];
         }
         @catch (NSException *e) {}
-    });
+    }));
+}
+
+static NSString *CPVNCurrentProcessName(void)
+{
+    return [[NSProcessInfo processInfo] processName] ?: @"unknown";
+}
+
+void CPVNLog(NSString *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+
+    NSLog(@"[CarPlayVN] %@", message);
+
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    [formatter setDateFormat:@"MM-dd HH:mm:ss"];
+    NSString *line = [NSString stringWithFormat:@"%@ %@\n", [formatter stringFromDate:[NSDate date]], message];
+
+    NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier];
+    if ([bundleID isEqualToString:@"com.apple.CarPlayApp"])
+    {
+        @try
+        {
+            [DistCenter() postNotificationName:CPVN_LOG_RELAY_NOTIF object:nil userInfo:@{
+                @"process": @"CarPlay",
+                @"line": line
+            }];
+        }
+        @catch (NSException *e) {}
+    }
+
+    CPVNWriteLogForProcess(CPVNCurrentProcessName(), line);
 }
 
 Class CPVNFirstClass(NSArray<NSString *> *names)

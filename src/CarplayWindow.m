@@ -182,6 +182,78 @@ static UIScreen *findCarScreen(void)
     return nil;
 }
 
+static id findExternalCADisplay(void)
+{
+    id carDisplay = CPVNGetCarplayCADisplay();
+    if (carDisplay)
+    {
+        return carDisplay;
+    }
+    @try
+    {
+        Class caDisplayClass = objc_getClass("CADisplay");
+        if (!caDisplayClass || !RESPONDS(caDisplayClass, @"displays"))
+        {
+            return nil;
+        }
+        id mainDisplay = RESPONDS(caDisplayClass, @"mainDisplay") ? objcInvoke(caDisplayClass, @"mainDisplay") : nil;
+        for (id display in objcInvoke(caDisplayClass, @"displays"))
+        {
+            if (mainDisplay && [display isEqual:mainDisplay])
+            {
+                continue;
+            }
+            BOOL isExt = RESPONDS(display, @"isExternal") ? objcInvokeT(display, @"isExternal", BOOL) : NO;
+            id currentMode = RESPONDS(display, @"currentMode") ? objcInvoke(display, @"currentMode") : nil;
+            if (isExt || currentMode != nil)
+            {
+                return display;
+            }
+        }
+    }
+    @catch (NSException *e)
+    {
+        CPVNLog(@"findExternalCADisplay error: %@", e);
+    }
+    return nil;
+}
+
+BOOL CPVNIsCarPlayDisplayAvailable(void)
+{
+    return (findCarScreen() != nil || findExternalCADisplay() != nil);
+}
+
+NSString *CPVNCarPlayDisplayDebugSummary(void)
+{
+    id avExt = nil;
+    NSUInteger screenCount = 0;
+    NSUInteger displayCount = 0;
+    @try
+    {
+        avExt = objcInvoke(objc_getClass("AVExternalDevice"), @"currentCarPlayExternalDevice");
+    }
+    @catch (NSException *e) {}
+    @try
+    {
+        screenCount = [UIScreen screens].count;
+    }
+    @catch (NSException *e) {}
+    @try
+    {
+        Class caDisplayClass = objc_getClass("CADisplay");
+        if (caDisplayClass && RESPONDS(caDisplayClass, @"displays"))
+        {
+            displayCount = [objcInvoke(caDisplayClass, @"displays") count];
+        }
+    }
+    @catch (NSException *e) {}
+    return [NSString stringWithFormat:@"avExt=%@ carScreen=%@ screens=%lu caDisplays=%lu",
+            avExt ? @"yes" : @"nil",
+            findCarScreen() ? @"yes" : @"nil",
+            (unsigned long)screenCount,
+            (unsigned long)displayCount];
+}
+
 static UIImage *loadCustomWallpaperImage(void)
 {
     if (!CPVNCustomWallpaperEnabled())
@@ -1047,7 +1119,7 @@ static void createRootWindow(void)
         id displayConfiguration = RESPONDS(carScreen, @"displayConfiguration") ? objcInvoke(carScreen, @"displayConfiguration") : nil;
         if (!displayConfiguration)
         {
-            id carDisplay = CPVNGetCarplayCADisplay();
+            id carDisplay = findExternalCADisplay();
             id config = [objc_getClass("FBSDisplayConfiguration") alloc];
             if (carDisplay && RESPONDS(config, @"initWithCADisplay:isMainDisplay:"))
             {
@@ -1329,9 +1401,9 @@ static void resetWindowState(void)
 
 #pragma mark - Public Launch / Dismiss
 
-static void commonWindowSetup(void)
+static void commonWindowSetup(BOOL forceTestMode)
 {
-    w_testMode = CPVNTestOnMainScreen();
+    w_testMode = forceTestMode || CPVNTestOnMainScreen();
     w_observers = [NSMutableArray array];
     w_fullscreen = NO;
     w_dismissing = NO;
@@ -1364,9 +1436,13 @@ static void finishWindowLaunch(void)
     }
 
     w_root.alpha = 0.0;
-    w_root.hidden = NO;
-    if (!w_testMode)
+    if (w_testMode)
     {
+        [w_root makeKeyAndVisible];
+    }
+    else
+    {
+        w_root.hidden = NO;
         CPVNSetScreenBlanked(0);
     }
     [UIView animateWithDuration:0.35 animations:CPVN_HEAP(^{
@@ -1397,14 +1473,14 @@ static void finishWindowLaunch(void)
     startOrientationPolling();
 }
 
-void CPVNWindowLaunchSingle(NSString *bundleID)
+void CPVNWindowLaunchSingle(NSString *bundleID, BOOL forceTestMode)
 {
     if (!bundleID || bundleID.length == 0)
     {
         return;
     }
     CPVNPrefsReload();
-    commonWindowSetup();
+    commonWindowSetup(forceTestMode);
     w_isSplit = NO;
     @try
     {
@@ -1415,7 +1491,7 @@ void CPVNWindowLaunchSingle(NSString *bundleID)
         {
             showExitButtonBriefly();
         }
-        CPVNLog(@"Single launch ready: %@", bundleID);
+        CPVNLog(@"Single launch ready: %@ (testMode=%d)", bundleID, w_testMode);
     }
     @catch (NSException *e)
     {
@@ -1425,7 +1501,7 @@ void CPVNWindowLaunchSingle(NSString *bundleID)
     }
 }
 
-void CPVNWindowLaunchSplit(NSString *leftBundleID, NSString *rightBundleID)
+void CPVNWindowLaunchSplit(NSString *leftBundleID, NSString *rightBundleID, BOOL forceTestMode)
 {
     if (!leftBundleID || leftBundleID.length == 0)
     {
@@ -1433,18 +1509,18 @@ void CPVNWindowLaunchSplit(NSString *leftBundleID, NSString *rightBundleID)
     }
     if (!rightBundleID || rightBundleID.length == 0 || [rightBundleID isEqualToString:leftBundleID])
     {
-        CPVNWindowLaunchSingle(leftBundleID);
+        CPVNWindowLaunchSingle(leftBundleID, forceTestMode);
         return;
     }
     CPVNPrefsReload();
-    commonWindowSetup();
+    commonWindowSetup(forceTestMode);
     w_isSplit = YES;
     @try
     {
         launchPaneAtIndex(0, leftBundleID, UIInterfaceOrientationPortrait);
         launchPaneAtIndex(1, rightBundleID, UIInterfaceOrientationPortrait);
         finishWindowLaunch();
-        CPVNLog(@"Split launch ready: %@ | %@", leftBundleID, rightBundleID);
+        CPVNLog(@"Split launch ready: %@ | %@ (testMode=%d)", leftBundleID, rightBundleID, w_testMode);
     }
     @catch (NSException *e)
     {

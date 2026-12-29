@@ -19,19 +19,24 @@
 #endif
 
 // ---- Paths ----
-#define CPVN_VERSION @"1.0.0"
+#define CPVN_VERSION @"1.0.1"
 #define CPVN_LOG_DIR @"/var/mobile/Library/Logs/CarPlayVN"
 #define CPVN_ASSETS_DIR @"/var/mobile/Documents/CarPlayVN"
+#define CPVN_PREFS_DOMAIN @"com.carplayvn.preferences"
 #define CPVN_PREFS_PLIST @"/var/mobile/Library/Preferences/com.carplayvn.preferences.plist"
+#define CPVN_PREFS_FALLBACK_PLIST @"/var/mobile/Documents/CarPlayVN/preferences.plist"
 
 // ---- Distributed Notifications ----
 #define CPVN_LAUNCH_NOTIFICATION       @"com.carplayvn.launch"
 #define CPVN_LAUNCH_SPLIT_NOTIFICATION @"com.carplayvn.launchSplit"
+#define CPVN_LAUNCH_RESULT_NOTIF       @"com.carplayvn.launch.result"
 #define CPVN_ORIENTATION_NOTIFICATION  @"com.carplayvn.orientation"
 #define CPVN_PREFS_CHANGED_NOTIF       @"com.carplayvn.preferences.changed"
+#define CPVN_PREFS_SYNC_NOTIF          @"com.carplayvn.preferences.sync"
 #define CPVN_APP_DATA_NOTIF            @"com.carplayvn.prefs.app_data"
 #define CPVN_GREETING_TEST_NOTIF       @"com.carplayvn.greeting.test"
 #define CPVN_TOGGLE_QR_NOTIF           @"com.carplayvn.qr.toggle"
+#define CPVN_LOG_RELAY_NOTIF           @"com.carplayvn.log.relay"
 
 #define kCPVNAppDataRequesting @"Requesting"
 #define kCPVNAppDataReceiving  @"Receiving"
@@ -58,6 +63,7 @@ static inline BOOL CPVNIsEnglish(void)
 
 // ---- Logging & Hooking Helpers (Utilities.m) ----
 CPVN_EXTERN void CPVNLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+CPVN_EXTERN void CPVNWriteLogForProcess(NSString *processName, NSString *line);
 CPVN_EXTERN void CPVNDumpDiagnostics(NSString *processTag);
 CPVN_EXTERN BOOL CPVNHookInstance(Class cls, NSString *selector, void *replacement, void **original);
 CPVN_EXTERN BOOL CPVNHookClassMethod(Class cls, NSString *selector, void *replacement, void **original);
@@ -97,6 +103,8 @@ typedef NS_ENUM(NSInteger, CPVNScaleMode) {
 
 CPVN_EXTERN void CPVNPrefsReload(void);
 CPVN_EXTERN void CPVNPrefsSet(NSString *key, id value);
+CPVN_EXTERN NSDictionary *CPVNPrefsSnapshot(void);
+CPVN_EXTERN void CPVNPrefsApplyDictionary(NSDictionary *dict, BOOL persistToDisk);
 
 CPVN_EXTERN NSArray<NSString *> *CPVNExcludedApps(void);
 CPVN_EXTERN CPVNDockAlignment CPVNDockAlignmentSetting(void);
@@ -127,13 +135,15 @@ CPVN_EXTERN NSString *CPVNQRPayload(void);
 CPVN_EXTERN NSString *CPVNQRLabel(void);
 
 // ---- Hosted CarPlay Window (CarplayWindow.m) ----
-CPVN_EXTERN void CPVNWindowLaunchSingle(NSString *bundleID);
-CPVN_EXTERN void CPVNWindowLaunchSplit(NSString *leftBundleID, NSString *rightBundleID);
+CPVN_EXTERN void CPVNWindowLaunchSingle(NSString *bundleID, BOOL forceTestMode);
+CPVN_EXTERN void CPVNWindowLaunchSplit(NSString *leftBundleID, NSString *rightBundleID, BOOL forceTestMode);
 CPVN_EXTERN void CPVNWindowDismiss(void);
 CPVN_EXTERN BOOL CPVNWindowIsActive(void);
 CPVN_EXTERN BOOL CPVNWindowIsTestMode(void);
 CPVN_EXTERN BOOL CPVNWindowHasSceneHandle(id sceneHandle, id *outSceneView);
 CPVN_EXTERN void CPVNWindowToggleQR(void);
+CPVN_EXTERN BOOL CPVNIsCarPlayDisplayAvailable(void);
+CPVN_EXTERN NSString *CPVNCarPlayDisplayDebugSummary(void);
 
 // ---- Overlays & Utilities ----
 CPVN_EXTERN void CPVNSpeedBubbleAttachToView(UIView *parentView);

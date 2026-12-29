@@ -42,29 +42,72 @@ static NSString *bundleIDForScene(id scene)
 
 #pragma mark - Launching
 
-static void doLaunchSingle(NSString *identifier)
+static void postLaunchResult(NSString *status, NSString *message, NSString *mode, NSString *leftID, NSString *rightID)
+{
+    NSMutableDictionary *info = [NSMutableDictionary dictionary];
+    info[@"status"] = status ?: @"error";
+    if (message) info[@"message"] = message;
+    if (mode)    info[@"mode"] = mode;
+    if (leftID)  info[@"left"] = leftID;
+    if (rightID) info[@"right"] = rightID;
+    [DistCenter() postNotificationName:CPVN_LAUNCH_RESULT_NOTIF object:nil userInfo:info];
+}
+
+static BOOL isAppInstalled(NSString *bundleID)
+{
+    if (!bundleID || bundleID.length == 0)
+    {
+        return NO;
+    }
+    @try
+    {
+        id controller = objcInvoke(objc_getClass("SBApplicationController"), @"sharedInstance");
+        id app = controller ? objcInvoke_1(controller, @"applicationWithBundleIdentifier:", bundleID) : nil;
+        return (app != nil);
+    }
+    @catch (NSException *e)
+    {
+        return NO;
+    }
+}
+
+static void doLaunchSingle(NSString *identifier, BOOL forceTestMode)
 {
     CPVNPrefsReload();
-    if (!CPVNTestOnMainScreen() && !CPVNGetCarplayCADisplay())
+    BOOL effectiveTest = forceTestMode || CPVNTestOnMainScreen();
+    if (!effectiveTest && !CPVNIsCarPlayDisplayAvailable())
     {
-        CPVNLog(@"CarPlay not connected - ignoring single launch for %@", identifier);
+        CPVNLog(@"CarPlay not connected - ignoring single launch for %@ (%@)", identifier, CPVNCarPlayDisplayDebugSummary());
+        postLaunchResult(@"no_carplay",
+                         CPVN_L(@"iPhone chưa kết nối màn hình CarPlay. Bạn có muốn bật Chế độ thử nghiệm để mở xoay ngang ngay trên iPhone không?",
+                                @"iPhone is not connected to a CarPlay display. Enable Test Mode to preview it on the iPhone screen?"),
+                         @"single", identifier, nil);
+        return;
+    }
+    if (!isAppInstalled(identifier))
+    {
+        NSString *msg = [NSString stringWithFormat:CPVN_L(@"Ứng dụng %@ chưa được cài trên iPhone.", @"App %@ is not installed on this iPhone."), identifier];
+        CPVNLog(@"Missing app for single launch: %@", identifier);
+        postLaunchResult(@"missing_app", msg, @"single", identifier, nil);
         return;
     }
     @try
     {
         gActiveSingleBundleID = [identifier copy];
         gActiveWasSplit = NO;
-        CPVNWindowLaunchSingle(identifier);
+        CPVNWindowLaunchSingle(identifier, forceTestMode);
+        postLaunchResult(@"ok", nil, @"single", identifier, nil);
     }
     @catch (NSException *e)
     {
         CPVNLog(@"Single launch failed for %@: %@", identifier, e);
         [gCPVNLockAssertions removeObject:identifier];
         gActiveSingleBundleID = nil;
+        postLaunchResult(@"error", e.reason ?: e.name, @"single", identifier, nil);
     }
 }
 
-static void launchAppOnCarplay(NSString *identifier)
+static void launchAppOnCarplay(NSString *identifier, BOOL forceTestMode)
 {
     if (!identifier || identifier.length == 0)
     {
@@ -80,27 +123,47 @@ static void launchAppOnCarplay(NSString *identifier)
         {
             NSString *nextID = [identifier copy];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), CPVN_HEAP(^{
-                doLaunchSingle(nextID);
+                doLaunchSingle(nextID, forceTestMode);
             }));
         }
         return;
     }
-    doLaunchSingle(identifier);
+    doLaunchSingle(identifier, forceTestMode);
 }
 
-static void doLaunchSplit(NSString *leftID, NSString *rightID)
+static void doLaunchSplit(NSString *leftID, NSString *rightID, BOOL forceTestMode)
 {
     CPVNPrefsReload();
-    if (!CPVNTestOnMainScreen() && !CPVNGetCarplayCADisplay())
+    BOOL effectiveTest = forceTestMode || CPVNTestOnMainScreen();
+    if (!effectiveTest && !CPVNIsCarPlayDisplayAvailable())
     {
-        CPVNLog(@"CarPlay not connected - ignoring split launch");
+        CPVNLog(@"CarPlay not connected - ignoring split launch (%@)", CPVNCarPlayDisplayDebugSummary());
+        postLaunchResult(@"no_carplay",
+                         CPVN_L(@"iPhone chưa kết nối màn hình CarPlay. Bạn có muốn bật Chế độ thử nghiệm để mở chia đôi màn hình ngay trên iPhone không?",
+                                @"iPhone is not connected to a CarPlay display. Enable Test Mode to preview Split Screen on the iPhone screen?"),
+                         @"split", leftID, rightID);
+        return;
+    }
+    if (!isAppInstalled(leftID))
+    {
+        NSString *msg = [NSString stringWithFormat:CPVN_L(@"Ứng dụng %@ chưa được cài trên iPhone. Hãy chọn lại ứng dụng trong mục Chia đôi màn hình.", @"App %@ is not installed on this iPhone. Please pick another app in Split Screen settings."), leftID];
+        CPVNLog(@"Missing left app for split launch: %@", leftID);
+        postLaunchResult(@"missing_app", msg, @"split", leftID, rightID);
+        return;
+    }
+    if (!isAppInstalled(rightID))
+    {
+        NSString *msg = [NSString stringWithFormat:CPVN_L(@"Ứng dụng %@ chưa được cài trên iPhone. Hãy chọn lại ứng dụng trong mục Chia đôi màn hình.", @"App %@ is not installed on this iPhone. Please pick another app in Split Screen settings."), rightID];
+        CPVNLog(@"Missing right app for split launch: %@", rightID);
+        postLaunchResult(@"missing_app", msg, @"split", leftID, rightID);
         return;
     }
     @try
     {
         gActiveSingleBundleID = nil;
         gActiveWasSplit = YES;
-        CPVNWindowLaunchSplit(leftID, rightID);
+        CPVNWindowLaunchSplit(leftID, rightID, forceTestMode);
+        postLaunchResult(@"ok", nil, @"split", leftID, rightID);
     }
     @catch (NSException *e)
     {
@@ -108,10 +171,11 @@ static void doLaunchSplit(NSString *leftID, NSString *rightID)
         [gCPVNLockAssertions removeObject:leftID];
         [gCPVNLockAssertions removeObject:rightID];
         gActiveWasSplit = NO;
+        postLaunchResult(@"error", e.reason ?: e.name, @"split", leftID, rightID);
     }
 }
 
-static void launchSplitOnCarplay(NSString *leftID, NSString *rightID)
+static void launchSplitOnCarplay(NSString *leftID, NSString *rightID, BOOL forceTestMode)
 {
     if (!leftID || leftID.length == 0)
     {
@@ -119,7 +183,7 @@ static void launchSplitOnCarplay(NSString *leftID, NSString *rightID)
     }
     if (!rightID || rightID.length == 0 || [rightID isEqualToString:leftID])
     {
-        launchAppOnCarplay(leftID);
+        launchAppOnCarplay(leftID, forceTestMode);
         return;
     }
     if (CPVNWindowIsActive())
@@ -130,11 +194,11 @@ static void launchSplitOnCarplay(NSString *leftID, NSString *rightID)
         NSString *l = [leftID copy];
         NSString *r = [rightID copy];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), CPVN_HEAP(^{
-            doLaunchSplit(l, r);
+            doLaunchSplit(l, r, forceTestMode);
         }));
         return;
     }
-    doLaunchSplit(leftID, rightID);
+    doLaunchSplit(leftID, rightID, forceTestMode);
 }
 
 static void sendInstalledAppListToPreferences(void)
@@ -173,8 +237,14 @@ static void sendInstalledAppListToPreferences(void)
                 @"iconImage": iconData
             }];
         }
-        [DistCenter() postNotification:[NSNotification notificationWithName:CPVN_APP_DATA_NOTIF object:kCPVNAppDataReceiving userInfo:@{@"appList": appList}]];
-        CPVNLog(@"Sent %lu apps to Preferences", (unsigned long)appList.count);
+        BOOL connected = CPVNIsCarPlayDisplayAvailable();
+        [DistCenter() postNotification:[NSNotification notificationWithName:CPVN_APP_DATA_NOTIF
+                                                                    object:kCPVNAppDataReceiving
+                                                                  userInfo:@{
+                                                                      @"appList": appList,
+                                                                      @"carPlayConnected": @(connected)
+                                                                  }]];
+        CPVNLog(@"Sent %lu apps to Preferences (carPlayConnected=%d, %@)", (unsigned long)appList.count, connected, CPVNCarPlayDisplayDebugSummary());
     }
     @catch (NSException *e)
     {
@@ -347,7 +417,7 @@ static void hook_setDisplayMode(id self, SEL _cmd, long long mode, id factory, i
 static void handleCarPlayConnectionChanged(void)
 {
     dispatch_async(dispatch_get_main_queue(), CPVN_HEAP(^{
-        BOOL connected = (CPVNGetCarplayCADisplay() != nil);
+        BOOL connected = CPVNIsCarPlayDisplayAvailable();
         if (connected && !gCarPlayWasConnected)
         {
             CPVNLog(@"CarPlay connected - scheduling greeting");
@@ -372,7 +442,7 @@ static void handleCarPlayConnectionChanged(void)
 void CPVNInitSpringBoardHooks(void)
 {
     gCPVNLockAssertions = [[NSMutableArray alloc] init];
-    gCarPlayWasConnected = (CPVNGetCarplayCADisplay() != nil);
+    gCarPlayWasConnected = CPVNIsCarPlayDisplayAvailable();
 
     CPVNHookInstance(objc_getClass("SBSuspendedUnderLockManager"), @"_shouldBeBackgroundUnderLockForScene:withSettings:", (void *)hook_shouldBeBackgroundUnderLock, (void **)&orig_shouldBeBackgroundUnderLock);
     CPVNHookInstance(objc_getClass("FBScene"), @"updateSettings:withTransitionContext:completion:", (void *)hook_updateSettings3, (void **)&orig_updateSettings3);
@@ -394,15 +464,36 @@ void CPVNInitSpringBoardHooks(void)
         CPVNLog(@"HOOK OK BKSDisplayServicesSetScreenBlanked");
     }
 
+    [DistCenter() addObserverForName:CPVN_PREFS_SYNC_NOTIF object:nil queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
+        NSDictionary *prefs = note.userInfo[@"prefs"];
+        if ([prefs isKindOfClass:[NSDictionary class]])
+        {
+            CPVNPrefsApplyDictionary(prefs, YES);
+            CPVNLog(@"Synced prefs from Settings (testMode=%d, left=%@, right=%@)",
+                    CPVNTestOnMainScreen(), CPVNSplitLeftApp(), CPVNSplitRightApp());
+        }
+    })];
+
+    [DistCenter() addObserverForName:CPVN_LOG_RELAY_NOTIF object:nil queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
+        NSString *proc = note.userInfo[@"process"] ?: @"CarPlay";
+        NSString *line = note.userInfo[@"line"];
+        if ([line isKindOfClass:[NSString class]])
+        {
+            CPVNWriteLogForProcess(proc, line);
+        }
+    })];
+
     [DistCenter() addObserverForName:CPVN_LAUNCH_NOTIFICATION object:nil queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
         NSString *identifier = note.userInfo[@"identifier"];
-        launchAppOnCarplay(identifier);
+        BOOL forceTest = [note.userInfo[@"testMode"] boolValue];
+        launchAppOnCarplay(identifier, forceTest);
     })];
 
     [DistCenter() addObserverForName:CPVN_LAUNCH_SPLIT_NOTIFICATION object:nil queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {
         NSString *leftID = note.userInfo[@"left"];
         NSString *rightID = note.userInfo[@"right"];
-        launchSplitOnCarplay(leftID, rightID);
+        BOOL forceTest = [note.userInfo[@"testMode"] boolValue];
+        launchSplitOnCarplay(leftID, rightID, forceTest);
     })];
 
     [DistCenter() addObserverForName:CPVN_APP_DATA_NOTIF object:kCPVNAppDataRequesting queue:[NSOperationQueue mainQueue] usingBlock:CPVN_HEAP(^(NSNotification *note) {

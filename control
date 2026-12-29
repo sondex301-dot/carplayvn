@@ -1,6 +1,6 @@
 Package: com.carplayvn.tweak
 Name: CarPlayVN
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm64
 Description: Mo moi ung dung len Apple CarPlay, chia doi man hinh, bong bong toc do GPS, tron am thanh dan duong, ma QR thanh toan va loi chao tieng Viet. Ho tro iOS 15.0+ (Dopamine Rootless).
 Maintainer: CarPlayVN
